@@ -18,10 +18,14 @@ def render_scene(i,T):
     if theme!="none" and not os.environ.get("NOSUB"): g+=subtitle(T,theme)
     cv.alpha_composite(svg_layer(g,W,H,VW,VH))
     p=cl((T-s)/max(e-s,0.01)); z=1.0 if i in getattr(SC,'NOZOOM',()) else 1.0+0.035*eio(p)
-    nw,nh=int(W*z),int(H*z); im=cv.resize((nw,nh),Image.LANCZOS)
+    # Zoom mit Kommazahlen (Affine), damit er nicht in Pixelstufen ruckelt
     dirx=1 if i%2==0 else -1
-    px=int((nw-W)*(0.5+0.35*(p-0.5)*dirx)); py=int((nh-H)*0.5)
-    return im.crop((px,py,px+W,py+H))
+    px=(W*z-W)*(0.5+0.35*(p-0.5)*dirx); py=(H*z-H)*0.5
+    import cv2 as _cv2
+    arr=np.asarray(cv.convert("RGB"))
+    M=np.array([[z,0,-px],[0,z,-py]],dtype=np.float64)
+    out=_cv2.warpAffine(arr,M,(W,H),flags=_cv2.INTER_CUBIC,borderMode=_cv2.BORDER_REPLICATE)
+    return Image.fromarray(out).convert("RGBA")
 def frame(T):
     cur=[i for i,(s,e,_,_) in enumerate(SC.SCN) if s-TR/2<=T<e+TR/2]
     if not cur: cur=[len(SC.SCN)-1]

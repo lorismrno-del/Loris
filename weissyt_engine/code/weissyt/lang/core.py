@@ -55,8 +55,15 @@ def put_st(cv,folder,name,cx,bottom,h,T,start,dur=.5,slide=0,float_amp=6,rot=0.0
     op=(eo(p*1.6) if p<1 else 1.0)*op_mul
     if op<1: im=im.copy(); im.putalpha(im.split()[3].point(lambda v:int(v*op)))
     fl=math.sin(T*1.3+cx*0.01)*float_amp
-    x=S(cx+(1-e)*slide)-ww//2
-    y=(S(bottom+fl)-hh) if anchor=="bottom" else (S((cy or 0)+fl)-hh//2)
+    xf=(cx+(1-e)*slide)*SS-ww/2
+    yf=((bottom+fl)*SS-hh) if anchor=="bottom" else (((cy or 0)+fl)*SS-hh/2)
+    x=math.floor(xf); y=math.floor(yf); fx=xf-x; fy=yf-y
+    if fx>0.02 or fy>0.02:
+        # Subpixel Verschiebung (sonst ruckelt langsame Bewegung in 1 px Stufen)
+        im=im.convert("RGBa").transform((ww+2,hh+2),Image.AFFINE,(1,0,-fx,0,1,-fy),resample=Image.BICUBIC).convert("RGBA")
+    if x<0 or y<0 or x+im.width>cv.width or y+im.height>cv.height:
+        cx0,cy0=max(0,-x),max(0,-y); im=im.crop((cx0,cy0,min(im.width,cv.width-x),min(im.height,cv.height-y))); x+=cx0; y+=cy0
+        if im.width<=0 or im.height<=0: return
     cv.alpha_composite(im,(x,y))
 NO_PHOTO=[True]   # alte Fotos sind zu schlecht, bis neue Hintergruende da sind: weiss
 def bg_full(cv,name,t,d,dark=0.30,zoom=(1.0,1.08),pan=(-25,25)):

@@ -10,9 +10,11 @@ def TL(T,txt_,st,y=150): return lab(txt_,960,y,48,st,anchor="middle")
 # ===== HOOK =====
 def h01(cv,T,t,d,side):
     C(T)
-    g=W_("Christliche Apologeten und das sogenannte",960,250,52,s(0),"sans",GREY)
-    g+=W_("„ISLAMISCHE DILEMMA“",960,400,110,k(0,"dilemma")-0.6,"head",RED)
-    O(cv,"obj_bibel",960,700,330,s(0)+0.8)
+    P(cv,"apologet_schild",500,1010,760,s(0))
+    g=W_("Christliche Apologeten",1330,330,62,s(0))
+    g+=W_("klammern sich verzweifelt an das",1330,430,46,k(0,"klammern")-0.2,"sans",GREY)
+    g+=W_("„ISLAMISCHE",1330,580,96,k(0,"dilemma")-0.8,"head",RED)
+    g+=W_("DILEMMA“",1330,700,96,k(0,"dilemma")-0.5,"head",RED)
     return g,"none"
 def h02(cv,T,t,d,side):
     C(T)
@@ -45,9 +47,9 @@ def j01a(cv,T,t,d,side):
     return g,"none"
 def j01b(cv,T,t,d,side):
     C(T)
-    P(cv,"fig_schriftgelehrter",560,1010,680,k(3,"sitzen")-0.3)
-    g=W_("Die Pharisäer sitzen",1380,420,64,k(3,"pharisäer")-0.5)
-    g+=W_("auf dem Stuhl des Mose.",1380,520,64,k(3,"stuhl")-0.6,"head",RED)
+    P(cv,"pharisaeer_thron",470,1010,600,k(3,"sitzen")-0.3)
+    g=W_("Die Pharisäer sitzen",1400,420,64,k(3,"pharisäer")-0.5)
+    g+=W_("auf dem Stuhl des Mose.",1400,520,64,k(3,"stuhl")-0.6,"head",RED)
     return g,"none"
 def j02(cv,T,t,d,side):
     C(T)
@@ -95,9 +97,11 @@ def b02a(cv,T,t,d,side):
     return g,"none"
 def b02b(cv,T,t,d,side):
     C(T)
-    O(cv,"obj_schriftrolle_feder",960,430,360,k(8,"wenn")-0.3)
-    g=W_("Wer seine Frau entlassen will,",960,750,60,k(8,"wenn")-0.2)
-    g+=W_("gibt ihr einen SCHEIDEBRIEF.",960,860,72,k(8,"scheidebrief")-0.6,"head",RED)
+    P(cv,"scheidebrief_frau",560,1010,720,k(8,"wenn")-0.3)
+    g=W_("Wer seine Frau",1380,380,64,k(8,"wenn")-0.2)
+    g+=W_("entlassen will,",1380,480,64,k(8,"loswerden")-0.2)
+    g+=W_("gibt ihr einen",1380,620,60,k(8,"einfach")-0.3,"sans",GREY)
+    g+=W_("SCHEIDEBRIEF.",1380,740,90,k(8,"scheidebrief")-0.6,"head",RED)
     return g,"none"
 def b02c(cv,T,t,d,side):
     C(T)
@@ -154,7 +158,7 @@ def b05b(cv,T,t,d,side):
 # ===== BEISPIEL 2 =====
 def c01a(cv,T,t,d,side):
     C(T)
-    P(cv,"fig_schriftgelehrter",1460,1010,640,s(16)-0.6)
+    P(cv,"pharisaeer_sabbat",1460,1010,560,s(16)-0.6)
     g=lab("BEISPIEL 2",620,280,56,s(16)-1.1,anchor="middle")
     g+=W_("DER SABBAT",620,460,110,s(16)-0.9,"head",RED)
     g+=W_("Markus 2: Die Pharisäer",620,640,52,k(16,"markus")-0.2)
@@ -206,18 +210,20 @@ def d02a(cv,T,t,d,side):
     return g,"none"
 def d02b(cv,T,t,d,side):
     C(T)
-    g=W_("... lehrten klar:",960,230,56,k(22,"klar")-0.5,"sans",GREY)
-    g+=W_("Gott ist EINE Person.",960,400,96,k(22,"einzige")-0.6,"head",RED)
-    g+=W_("Keine Dreieinigkeit.",960,540,72,k(22,"keine")-0.3)
-    SY(cv,"trinitaet_dreieck_verboten",960,780,260,k(22,"keine")-0.1)
+    P(cv,"pharisaeer_dreieck",1440,1010,720,k(22,"klar")-0.5)
+    g=W_("... lehrten klar:",600,300,56,k(22,"klar")-0.5,"sans",GREY)
+    g+=W_("Gott ist",600,450,96,k(22,"gott")-0.4,"head",RED)
+    g+=W_("EINE Person.",600,570,96,k(22,"einzige")-0.6,"head",RED)
+    g+=W_("Keine Dreieinigkeit.",600,720,66,k(22,"keine")-0.3)
     return g,"none"
 def d03a(cv,T,t,d,side):
-    L=lay(side); T_[0]=T; tx=L["TX"]
-    fig(cv,L,"denkt_hand_am_kinn",s(23),side=side)
-    g=words_at("Wenn man so argumentiert:",tx,360,58,s(23),"sans",GREY)
-    g+=words_at("Jesus hat bestätigt,",tx,500,74,k(23,"jesus")-0.3)
-    g+=words_at("was die Pharisäer lehren.",tx,610,66,k(23,"pharisäer")-0.4,"head",RED)
-    return g,"light"
+    C(T)
+    P(cv,"apologet_spiegel",500,1010,560,s(23))
+    g=W_("Wenn man so argumentiert:",1430,330,52,s(23),"sans",GREY)
+    g+=W_("Jesus hat bestätigt,",1430,470,70,k(23,"jesus")-0.3)
+    g+=W_("was die Pharisäer",1430,580,66,k(23,"pharisäer")-0.4,"head",RED)
+    g+=W_("lehren.",1430,680,66,k(23,"lehren")-0.4,"head",RED)
+    return g,"none"
 def d03b(cv,T,t,d,side):
     C(T)
     g=W_("Pharisäer",560,260,62,s(24),"head",INK)+W_("1",560,560,300,k(24,"person")-0.3,"head",INK)
@@ -235,11 +241,12 @@ def d04(cv,T,t,d,side):
     return g,"none"
 # ===== MISSION =====
 def e01a(cv,T,t,d,side):
-    L=lay(side); T_[0]=T; tx=L["TX"]
-    fig(cv,L,"gk2_bibel_zeigt",s(27)-1.0,side=side)
-    g=words_at("Wenn Christen",tx,400,80,s(27)-0.8)
-    g+=words_at("Juden missionieren ...",tx,510,80,k(27,"juden")-0.3,"head",RED)
-    return g,"light"
+    C(T)
+    P(cv,"missionar_tuer",1380,1010,700,s(27)-1.0)
+    g=W_("Wenn Christen",560,420,86,s(27)-0.8)
+    g+=W_("Juden",560,540,96,k(27,"juden")-0.3,"head",RED)
+    g+=W_("missionieren ...",560,650,86,k(27,"missionieren")-0.3,"head",RED)
+    return g,"none"
 def e01b(cv,T,t,d,side):
     C(T)
     O(cv,"obj_kreuz_holz",960,400,380,k(27,"dass")-0.3)
@@ -263,10 +270,11 @@ def e02b(cv,T,t,d,side):
     return g,"none"
 def e02c(cv,T,t,d,side):
     C(T)
-    O(cv,"obj_waage",960,380,340,s(30))
-    g=W_("Also beweist Jesus selbst:",960,680,62,s(30))
-    g+=W_("ein FALSCHER PROPHET.",960,800,88,k(30,"falscher")-0.4,"head",RED)
-    g+=W_("(nach ihrer eigenen Logik)",960,910,40,k(30,"prophet"),"sans",GREY)
+    P(cv,"apologet_grube",620,960,560,s(30))
+    g=W_("Also beweist Jesus selbst:",1400,380,54,s(30))
+    g+=W_("ein FALSCHER",1400,510,84,k(30,"falscher")-0.4,"head",RED)
+    g+=W_("PROPHET.",1400,620,84,k(30,"prophet")-0.4,"head",RED)
+    g+=W_("(nach ihrer eigenen Logik)",1400,730,38,k(30,"prophet"),"sans",GREY)
     return g,"none"
 # ===== ANTWORT =====
 def f01a(cv,T,t,d,side):
@@ -286,9 +294,12 @@ def f01b(cv,T,t,d,side):
     return g,"none"
 def f02(cv,T,t,d,side):
     C(T)
-    g=W_("Wenn das so ist ...",960,330,70,s(33),"sans",GREY)
-    g+=W_("beantwortet er sein eigenes",960,480,76,k(33,"beantwortet")-0.2)
-    g+=W_("„ISLAMISCHES DILEMMA“.",960,610,100,k(33,"dilemma")-0.6,"head",RED)
+    P(cv,"apologet_bumerang",620,960,560,s(33))
+    g=W_("Wenn das so ist ...",1390,300,56,s(33),"sans",GREY)
+    g+=W_("beantwortet er sein",1390,420,62,k(33,"beantwortet")-0.2)
+    g+=W_("eigenes",1390,510,62,k(33,"eigene")-0.2)
+    g+=W_("„ISLAMISCHES",1390,640,84,k(33,"dilemma")-0.8,"head",RED)
+    g+=W_("DILEMMA“.",1390,750,84,k(33,"dilemma")-0.5,"head",RED)
     return g,"none"
 def f03a(cv,T,t,d,side):
     C(T)
@@ -313,6 +324,7 @@ def sEND(cv,T,t,d,side):
         g+=fade(txt(f"{i+1}",160,y+10,48,"head",RED),T,END_S+0.5+i*0.2)
         g+=fade(txt(a,230,y,36,"head",INK)+txt(b,230,y+50,28,"sans",GREY),T,END_S+0.5+i*0.2)
     g+=fade(txt("Figuren sind symbolisch. Propheten werden nicht gezeigt, nur Licht.",160,800,28,"sans",GREY),T,END_S+1.2)
+    g+=fade(txt("As-salamu alaykum wa rahmatullahi wa barakatuh",160,870,34,"head",RED),T,END_S+0.4)
     g+=fade(label_box("einfach.dawah",160,940,54,T,END_S+1.5),T,END_S+1.5)
     return g,"none"
 
