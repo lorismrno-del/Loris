@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#14161c">
+  <title>Tarnjagd</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    { "imports": {
+        "three": "/vendor/three/build/three.module.js",
+        "three/addons/": "/vendor/three/examples/jsm/"
+    } }
+  </script>
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Startbildschirm -->
+  <div id="menu" class="screen">
+    <div class="panel center">
+      <h1>TARNJAGD</h1>
+      <p class="sub">Verwandeln. Verstecken. Finden.</p>
+      <input id="nameInput" maxlength="16" placeholder="Dein Name" autocomplete="off">
+      <button id="joinBtn" class="big">Beitreten</button>
+      <p id="menuError" class="error"></p>
+    </div>
+  </div>
+
+  <!-- Lobby -->
+  <div id="lobby" class="screen hidden">
+    <div class="panel wide">
+      <h2>Lobby <span id="playerCount" class="muted"></span></h2>
+      <div class="cols">
+        <div>
+          <h3>Spieler</h3>
+          <ul id="playerList"></ul>
+          <p class="muted small">Teams werden zufällig verteilt: die Hälfte Sucher, die Hälfte Verstecker.</p>
+        </div>
+        <div>
+          <h3>Map</h3>
+          <div id="mapList"></div>
+          <button id="startBtn" class="big">Runde starten</button>
+          <p id="waitHost" class="muted small">Warte, bis der Host die Runde startet …</p>
+        </div>
+      </div>
+      <details>
+        <summary>Regeln &amp; Steuerung</summary>
+        <div class="rules">
+          <p><b>Runde:</b> 8 Minuten. Die Verstecker haben 3 Minuten, um sich in Objekte der Welt zu verwandeln und zu verstecken. Dann jagen die Sucher.</p>
+          <p><b>Sucher:</b> 56 Schuss, jeder Treffer macht 3 Schaden. Munition wird nur im Spawn (gelber Kreis) aufgefüllt.</p>
+          <p><b>Verstecker:</b> 100 Leben. Überlebt einer bis zum Ende, gewinnen die Verstecker.</p>
+          <p><b>Items</b> alle 2:30 Minuten. Sucher: Unendliche Munition, Schnelligkeit, Versteck-Visier. Verstecker: Immunitäts-Trank, Sucher-Trank, Teleport-Tausch.</p>
+          <p><b>PC:</b> WASD laufen · Maus schauen · Linksklick schießen · Leertaste springen · E verwandeln · F Drehung sperren · 1/2/3 Items · Tab Punkte</p>
+          <p><b>Handy:</b> Links ziehen laufen · Rechts wischen schauen · Knöpfe für Schießen, Springen, Verwandeln, Items. Am besten im Querformat.</p>
+        </div>
+      </details>
+      <div id="joinInfo" class="muted small"></div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="top">
+      <div id="phaseLabel"></div>
+      <div id="timer">8:00</div>
+      <div id="counts"></div>
+      <div id="nextItem"></div>
+    </div>
+    <div id="roleBadge"></div>
+    <div id="crosshair"></div>
+    <div id="hitmarker"></div>
+    <div id="hint"></div>
+    <div id="msg"></div>
+    <div id="killfeed"></div>
+    <div id="bottom">
+      <div id="effects"></div>
+      <div id="stats">
+        <div id="hpBox"><div id="hpBar"><div id="hpFill"></div></div><span id="hpText">100</span></div>
+        <div id="ammoBox"><span id="ammoText">56</span><span class="muted"> / 56</span></div>
+      </div>
+      <div id="items"></div>
+    </div>
+  </div>
+
+  <div id="blind" class="hidden"><div><h2>Die Verstecker verstecken sich …</h2><div id="blindTimer"></div><p class="muted">Du kannst dich bewegen, sobald die Zeit abläuft.</p></div></div>
+  <div id="hurt"></div>
+  <div id="flash"></div>
+  <div id="score" class="hidden"><div class="panel"><h2>Punktestand</h2><div id="scoreBody"></div></div></div>
+  <div id="end" class="hidden"><div class="panel center"><h1 id="endTitle"></h1><div id="endBody"></div><p class="muted small">Gleich geht es zurück in die Lobby …</p></div></div>
+  <div id="clickToPlay" class="hidden"><div>Klicken zum Spielen</div><small>ESC = Maus freigeben</small></div>
+
+  <!-- Handy-Steuerung -->
+  <div id="touch" class="hidden">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+    <button id="btnFire" class="tbtn">🔫</button>
+    <button id="btnJump" class="tbtn">⤒</button>
+    <button id="btnAct" class="tbtn">🎭</button>
+    <button id="btnLock" class="tbtn small">🔓</button>
+    <button id="btnScore" class="tbtn small">☰</button>
+    <button id="btnFull" class="tbtn small">⛶</button>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

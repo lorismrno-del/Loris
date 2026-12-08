@@ -1,0 +1,19 @@
+{
+  "name": "tarnjagd",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tarnjagd – 3D Verstecken-Multiplayer für bis zu 10 Spieler (PC & Handy)",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "socket.io": "^4.8.4",
+    "three": "^0.170.0"
+  }
+}

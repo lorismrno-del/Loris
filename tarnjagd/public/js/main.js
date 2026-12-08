@@ -1,0 +1,647 @@
+// Tarnjagd – Spiel im Browser
+import * as THREE from 'three';
+import { CONFIG, ITEMS, HUMAN } from '/shared/config.js';
+import { MAPS, MAP_BY_ID } from '/shared/maps.js';
+import { PROPS, propAABBYaw } from '/shared/props.js';
+import { buildWorld, moveBody, raycastWorld, rayAABB, humanAABB } from '/shared/physics.js';
+import { input, consumeInput, initInput, isTouch } from './input.js';
+import { buildProp, buildHuman, buildGunView, buildMap, makeLabel } from './models.js';
+import { sfx, unlockAudio } from './audio.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('game');
+
+// ------------------------------------------------------------------ Grafik
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
+const SHADOWS = !isTouch;
+renderer.shadowMap.enabled = SHADOWS;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 400);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x5a6270, 1.6);
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+sun.position.set(25, 50, 15);
+scene.add(hemi, sun, sun.target);
+if (SHADOWS) {
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0005;
+}
+const gun = buildGunView();
+gun.visible = false;
+camera.add(gun);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// ------------------------------------------------------------------ Zustand
+const S = {
+  id: null, joined: false, lobby: null, screen: 'menu', phase: 'lobby',
+  team: 'spec', alive: false,
+  mapId: null, map: null, world: null, mapGroup: null,
+  me: { pos: [0, 0, 0], vel: [0, 0, 0], onGround: true },
+  yaw: 0, pitch: 0, prop: null, propYaw: 0, rotLock: false,
+  tp: 0, shotSeq: 0, srvShotSeq: 0, srvAmmo: CONFIG.maxAmmo, hp: CONFIG.maxHp,
+  items: [], effects: {}, lastShot: 0, lastEmpty: 0, lastTransform: 0, lastSend: 0,
+  snap: null, others: new Map(), self: { model: null, key: '' },
+  spec: new THREE.Vector3(0, 8, 0), timeLeft: 0, hideLeft: 0, nextItem: -1,
+  orbit: 0, recoil: 0, transformTarget: null,
+};
+const active = k => (S.effects[k] || 0) > performance.now();
+const ammoLeft = () => Math.max(0, S.srvAmmo - Math.max(0, S.shotSeq - S.srvShotSeq));
+const myHeight = () => (S.prop && !active('disguise')) ? Math.max(0.3, PROPS[S.prop].size[1]) : HUMAN.height;
+const fmt = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+// ------------------------------------------------------------------ Map
+function loadMap(id) {
+  if (S.mapId === id) return;
+  if (S.mapGroup) {
+    scene.remove(S.mapGroup);
+    S.mapGroup.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+  }
+  S.mapId = id;
+  S.map = MAP_BY_ID[id];
+  S.world = buildWorld(S.map);
+  S.mapGroup = buildMap(S.map, SHADOWS);
+  scene.add(S.mapGroup);
+  scene.background = new THREE.Color(S.map.sky);
+  scene.fog = new THREE.Fog(S.map.sky, S.map.fog[0], S.map.fog[1]);
+  hemi.intensity = 1.9 * S.map.ambient;
+  const h = S.map.half + 4, sc = sun.shadow.camera;
+  sc.left = -h; sc.right = h; sc.top = h; sc.bottom = -h; sc.near = 1; sc.far = 140;
+  sc.updateProjectionMatrix();
+}
+loadMap(MAPS[0].id);
+
+// ------------------------------------------------------------------ Netzwerk
+const socket = io({ transports: ['websocket', 'polling'] });
+
+$('nameInput').value = localStorage.getItem('tj-name') || '';
+function join() {
+  unlockAudio();
+  const name = $('nameInput').value.trim();
+  localStorage.setItem('tj-name', name);
+  socket.emit('join', { name });
+}
+$('joinBtn').onclick = join;
+$('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
+socket.on('connect_error', () => { $('menuError').textContent = 'Keine Verbindung zum Server …'; });
+socket.on('connect', () => { $('menuError').textContent = ''; });
+socket.on('disconnect', () => {
+  if (S.joined) { showMsg('Verbindung verloren – lade neu …', true, 5000); setTimeout(() => location.reload(), 2500); }
+});
+socket.on('full', () => { $('menuError').textContent = `Das Spiel ist voll (max. ${CONFIG.maxPlayers} Spieler).`; });
+socket.on('welcome', d => { S.id = d.id; S.joined = true; });
+
+socket.on('lobby', l => {
+  S.lobby = l;
+  if (l.phase === 'lobby' && (S.screen === 'menu' || S.screen === 'lobby') && S.joined) showLobby();
+  renderLobby();
+});
+socket.on('toLobby', () => { resetToLobby(); });
+socket.on('roundStart', startLocalRound);
+socket.on('snap', onSnap);
+socket.on('msg', d => showMsg(d.text, d.big));
+socket.on('hit', d => { hitmarker(d.kill); sfx.hit(); });
+socket.on('hurt', () => { flashEl('hurt', 180); sfx.hurt(); });
+socket.on('refilled', () => { sfx.refill(); showMsg('Munition aufgefüllt'); });
+socket.on('gotItem', d => { sfx.item(); showMsg(`Neues Item: ${ITEMS[d.item].icon} ${ITEMS[d.item].name}`); });
+socket.on('itemUsed', d => { sfx.use(); if (d.item !== 'swap') showMsg(`${ITEMS[d.item].icon} ${ITEMS[d.item].name} aktiv!`); });
+socket.on('tp', d => {
+  S.me.pos = [...d.p]; S.me.vel = [0, 0, 0]; S.tp = d.tp;
+  flashEl('flash', 120); sfx.tp(); showMsg(d.text);
+});
+socket.on('killed', d => {
+  addFeed(d.kn ? `🎯 ${esc(d.kn)} hat ${esc(d.vn)} gefunden` : `💀 ${esc(d.vn)} ist raus`);
+  if (d.k === S.id) { sfx.kill(); }
+  if (d.v === S.id) die();
+});
+socket.on('left', d => addFeed(`🚪 ${esc(d.name)} hat das Spiel verlassen`));
+socket.on('shot', d => {
+  const o = new THREE.Vector3(...d.o); o.y -= 0.25;
+  addTracer(o, new THREE.Vector3(...d.e));
+  const dist = camera.position.distanceTo(o);
+  sfx.shot(Math.max(0.08, 1 - dist / 50));
+});
+socket.on('roundEnd', showEnd);
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ------------------------------------------------------------------ Lobby / Bildschirme
+function setScreen(name) {
+  S.screen = name;
+  $('menu').classList.toggle('hidden', name !== 'menu');
+  $('lobby').classList.toggle('hidden', name !== 'lobby');
+  $('hud').classList.toggle('hidden', name !== 'game');
+  $('end').classList.toggle('hidden', name !== 'end');
+  $('touch').classList.toggle('hidden', !(isTouch && name === 'game'));
+  input.enabled = name === 'game';
+  if (name !== 'game') { $('blind').classList.add('hidden'); $('score').classList.add('hidden'); input.fire = false; }
+  if (name !== 'game' && document.pointerLockElement) document.exitPointerLock();
+  updateClickOverlay();
+}
+
+function showLobby() { setScreen('lobby'); }
+
+function renderLobby() {
+  const l = S.lobby;
+  if (!l) return;
+  const isHost = l.hostId === S.id;
+  $('playerCount').textContent = `(${l.players.length}/${l.maxPlayers})`;
+  $('playerList').innerHTML = l.players.map(p =>
+    `<li class="${p.id === S.id ? 'me' : ''}"><span>${esc(p.name)}${p.id === S.id ? ' (du)' : ''}</span><span>${p.id === l.hostId ? '👑 Host' : ''}</span></li>`).join('');
+  $('mapList').innerHTML = MAPS.map(m =>
+    `<button class="mapBtn ${m.id === l.mapId ? 'sel' : ''}" data-id="${m.id}" ${isHost ? '' : 'disabled'}><b>${m.name}</b><span>${m.desc}</span></button>`).join('');
+  for (const b of document.querySelectorAll('.mapBtn')) b.onclick = () => socket.emit('map', b.dataset.id);
+  $('startBtn').classList.toggle('hidden', !isHost);
+  $('waitHost').classList.toggle('hidden', isHost);
+  if (S.screen === 'lobby' || S.screen === 'menu') loadMap(l.mapId);
+}
+$('startBtn').onclick = () => { unlockAudio(); socket.emit('start'); };
+
+fetch('/info').then(r => r.json()).then(info => {
+  const urls = new Set([location.origin]);
+  for (const ip of info.ips) urls.add(`http://${ip}:${info.port}`);
+  $('joinInfo').innerHTML = 'Freunde verbinden sich über: ' + [...urls].map(u => `<code>${esc(u)}</code>`).join(' ');
+}).catch(() => {});
+
+function resetToLobby() {
+  clearOthers();
+  setSelf(null);
+  gun.visible = false;
+  S.team = 'spec'; S.alive = false; S.prop = null; S.items = []; S.effects = {};
+  showLobby();
+  renderLobby();
+}
+
+function startLocalRound(d) {
+  loadMap(d.mapId);
+  S.team = d.team;
+  S.alive = d.team === 'seeker' || d.team === 'hider';
+  S.me = { pos: [...d.pos], vel: [0, 0, 0], onGround: true };
+  S.yaw = d.yaw || 0; S.pitch = 0; S.prop = null; S.propYaw = S.yaw; S.rotLock = false;
+  S.tp = d.tp; S.shotSeq = 0; S.srvShotSeq = 0; S.srvAmmo = CONFIG.maxAmmo; S.hp = CONFIG.maxHp;
+  S.items = []; S.effects = {}; S.phase = 'hide';
+  S.timeLeft = d.roundTime; S.hideLeft = d.hideTime; S.nextItem = -1;
+  S.spec.set(d.pos[0], 6, d.pos[2]);
+  clearOthers(); setSelf(null);
+  $('killfeed').innerHTML = '';
+  setScreen('game');
+  const badge = $('roleBadge');
+  badge.className = S.team;
+  badge.textContent = S.team === 'seeker' ? '🔫 SUCHER' : S.team === 'hider' ? '🎭 VERSTECKER' : '👀 ZUSCHAUER';
+  if (S.team === 'seeker') showMsg('Du bist SUCHER – warte im Spawn!', true, 3500);
+  else if (S.team === 'hider') showMsg(isTouch ? 'Du bist VERSTECKER – ziel auf ein Objekt und drück 🎭' : 'Du bist VERSTECKER – ziel auf ein Objekt und drück E', true, 4000);
+  else showMsg('Runde läuft schon – du schaust zu', true, 3500);
+  $('btnFire').classList.toggle('hidden', S.team !== 'seeker');
+  $('btnAct').classList.toggle('hidden', S.team !== 'hider');
+  $('btnLock').classList.toggle('hidden', S.team !== 'hider');
+  $('crosshair').className = S.team === 'seeker' ? '' : 'dot';
+  $('hpBox').classList.toggle('hidden', S.team !== 'hider');
+  $('ammoBox').classList.toggle('hidden', S.team !== 'seeker');
+  renderItems();
+  sfx.start();
+  requestLock();
+}
+
+function die() {
+  if (!S.alive) return;
+  S.alive = false;
+  S.spec.copy(camera.position);
+  setSelf(null);
+  gun.visible = false;
+  S.items = []; renderItems();
+  $('roleBadge').className = 'spec';
+  $('roleBadge').textContent = '👀 ZUSCHAUER';
+  $('hpBox').classList.add('hidden');
+  $('btnAct').classList.add('hidden'); $('btnLock').classList.add('hidden'); $('btnFire').classList.add('hidden');
+  showMsg('Du wurdest gefunden! Du schaust jetzt zu.', true, 3500);
+}
+
+function showEnd(d) {
+  const win = d.winner === 'seeker' ? '🔫 Die Sucher gewinnen!' : '🎭 Die Verstecker gewinnen!';
+  $('endTitle').textContent = win;
+  const rows = d.players.sort((a, b) => (a.team > b.team ? 1 : -1) || b.kills - a.kills).map(p =>
+    `<tr class="${p.team} ${p.alive ? '' : 'dead'}"><td>${esc(p.name)}${p.id === S.id ? ' (du)' : ''}</td><td>${p.team === 'seeker' ? 'Sucher' : 'Verstecker'}</td>` +
+    `<td>${p.team === 'seeker' ? p.kills : (p.alive ? 'überlebt ✔' : 'gefunden')}</td><td>${p.team === 'seeker' ? `${p.hits}/${p.shots}` : ''}</td></tr>`).join('');
+  $('endBody').innerHTML = `<table><tr><th>Name</th><th>Team</th><th>Gefunden / Status</th><th>Treffer</th></tr>${rows}</table>`;
+  setScreen('end');
+}
+
+// ------------------------------------------------------------------ HUD-Helfer
+let msgTimer = 0;
+function showMsg(text, big = false, dur = 2200) {
+  const m = $('msg');
+  m.textContent = text;
+  m.className = 'show' + (big ? ' big' : '');
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { m.className = big ? 'big' : ''; }, dur);
+}
+function flashEl(id, ms) {
+  const e = $(id);
+  e.classList.add('show');
+  setTimeout(() => e.classList.remove('show'), ms);
+}
+function hitmarker(kill) {
+  const h = $('hitmarker');
+  h.className = '';
+  void h.offsetWidth;
+  h.className = 'show' + (kill ? ' kill' : '');
+}
+function addFeed(html) {
+  const f = $('killfeed'), d = document.createElement('div');
+  d.innerHTML = html;
+  f.prepend(d);
+  while (f.children.length > 5) f.lastChild.remove();
+  setTimeout(() => d.remove(), 7000);
+}
+function renderItems() {
+  const box = $('items');
+  box.innerHTML = '';
+  if (!S.alive) return;
+  for (let i = 0; i < CONFIG.maxItems; i++) {
+    const it = S.items[i];
+    const el = document.createElement('div');
+    el.className = 'slot' + (it ? ' full' : '');
+    el.title = it ? `${ITEMS[it].name}: ${ITEMS[it].desc}` : '';
+    el.innerHTML = `<span class="k">${i + 1}</span>${it ? ITEMS[it].icon : ''}`;
+    const use = e => { e.preventDefault(); e.stopPropagation(); useItem(i); };
+    el.addEventListener('touchstart', use, { passive: false });
+    el.addEventListener('mousedown', use);
+    box.appendChild(el);
+  }
+}
+function useItem(slot) {
+  if (!S.alive || !S.items[slot]) return;
+  socket.emit('item', { slot });
+}
+
+// ------------------------------------------------------------------ Maus fangen (PC)
+function requestLock() {
+  if (isTouch || S.screen !== 'game') return;
+  try { const r = canvas.requestPointerLock?.(); r?.catch?.(() => {}); } catch { /* braucht Klick */ }
+}
+function updateClickOverlay() {
+  const show = !isTouch && S.screen === 'game' && document.pointerLockElement !== canvas;
+  $('clickToPlay').classList.toggle('hidden', !show);
+}
+document.addEventListener('pointerlockchange', updateClickOverlay);
+$('clickToPlay').addEventListener('click', () => { unlockAudio(); requestLock(); });
+
+// ------------------------------------------------------------------ Spieler-Modelle
+function appearanceKey(team, prop, disguised) {
+  if (team === 'seeker' || disguised) return 'seeker';
+  return prop ? 'prop:' + prop : 'hider';
+}
+function buildAppearance(key) {
+  if (key === 'seeker') return buildHuman('seeker');
+  if (key === 'hider') return buildHuman('hider');
+  return buildProp(key.slice(5), true);
+}
+function disposeModel(m) {
+  m.traverse(o => { if (o.isMesh) o.material.dispose(); });
+}
+function keyHeight(key) {
+  return key.startsWith('prop:') ? PROPS[key.slice(5)].size[1] : HUMAN.height;
+}
+
+function setSelf(key) {
+  const s = S.self;
+  if (s.key === key) return;
+  if (s.model) { scene.remove(s.model); disposeModel(s.model); s.model = null; }
+  s.key = key || '';
+  if (key) { s.model = buildAppearance(key); scene.add(s.model); }
+}
+
+function clearOthers() {
+  for (const id of [...S.others.keys()]) removeOther(id);
+}
+function removeOther(id) {
+  const o = S.others.get(id);
+  if (!o) return;
+  scene.remove(o.group);
+  if (o.model) disposeModel(o.model);
+  if (o.label) { o.label.material.map.dispose(); o.label.material.dispose(); }
+  S.others.delete(id);
+}
+
+function onSnap(s) {
+  S.phase = s.ph; S.timeLeft = s.tl; S.hideLeft = s.hl; S.nextItem = s.ni; S.snap = s;
+  const seen = new Set();
+  for (const p of s.ps) {
+    if (p.id === S.id) { applySelf(p); continue; }
+    seen.add(p.id);
+    let o = S.others.get(p.id);
+    if (!o) {
+      o = { group: new THREE.Group(), model: null, key: '', label: null, labelKey: '', pos: new THREE.Vector3(...p.p), yaw: p.y, glow: false };
+      scene.add(o.group);
+      S.others.set(p.id, o);
+    }
+    o.data = p;
+  }
+  for (const id of [...S.others.keys()]) if (!seen.has(id)) removeOther(id);
+}
+
+function applySelf(p) {
+  S.hp = p.hp; S.srvAmmo = p.am; S.srvShotSeq = p.ss;
+  if (p.it.join() !== S.items.join() && S.alive) { S.items = p.it.slice(); renderItems(); }
+  const t = performance.now();
+  S.effects = {};
+  for (const [k, v] of Object.entries(p.ef)) S.effects[k] = t + v * 1000;
+  if (S.alive && !p.a && (S.team === 'hider' || S.team === 'seeker')) die();
+}
+
+function updateOthers(dt) {
+  const now = performance.now();
+  const vision = S.team === 'seeker' && S.alive && active('vision');
+  const pulse = 0.55 + 0.45 * Math.sin(now / 120);
+  for (const o of S.others.values()) {
+    const d = o.data;
+    const visible = d.a && (d.t === 'seeker' || d.t === 'hider');
+    o.group.visible = visible;
+    if (!visible) continue;
+    const disguised = !!d.ef.disguise;
+    const key = appearanceKey(d.t, d.pr, disguised);
+    if (key !== o.key) {
+      if (o.model) { o.group.remove(o.model); disposeModel(o.model); }
+      o.model = buildAppearance(key);
+      o.group.add(o.model);
+      o.key = key; o.glow = false;
+    }
+    const target = new THREE.Vector3(...d.p);
+    if (o.pos.distanceTo(target) > 6) o.pos.copy(target);
+    else o.pos.lerp(target, 1 - Math.exp(-dt * 14));
+    o.group.position.copy(o.pos);
+    const wantYaw = key.startsWith('prop:') ? d.py : d.y;
+    let dy = wantYaw - o.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    o.yaw += dy * (1 - Math.exp(-dt * 14));
+    o.model.rotation.y = o.yaw;
+
+    // Namensschild
+    let text = '', color = '#ffffff';
+    const viewerSeeker = S.team === 'seeker' && S.alive;
+    if (d.t === 'seeker') { text = d.n; color = '#ff8a7a'; }
+    else if (disguised) { text = viewerSeeker ? d.dn : `${d.n} (getarnt)`; color = viewerSeeker ? '#ff8a7a' : '#7fffd4'; }
+    else if (!viewerSeeker) { text = d.n; color = '#7fffd4'; }
+    const lk = text + color;
+    if (lk !== o.labelKey) {
+      if (o.label) { o.group.remove(o.label); o.label.material.map.dispose(); o.label.material.dispose(); o.label = null; }
+      if (text) { o.label = makeLabel(text, color); o.group.add(o.label); }
+      o.labelKey = lk;
+    }
+    if (o.label) o.label.position.y = keyHeight(key) + 0.45;
+
+    // Versteck-Visier: Verstecker leuchten rot
+    const glow = vision && d.t === 'hider';
+    if (glow || o.glow) {
+      const k = glow ? pulse : 0;
+      o.model.traverse(m => { if (m.isMesh) m.material.emissive.setRGB(k, glow ? k * 0.05 : 0, 0); });
+      o.glow = glow;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ Schüsse & Effekte
+const tracers = [];
+const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 });
+const sparkGeo = new THREE.SphereGeometry(0.06, 6, 4);
+function addTracer(a, b) {
+  const g = new THREE.BufferGeometry().setFromPoints([a, b]);
+  const line = new THREE.Line(g, tracerMat.clone());
+  const spark = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true }));
+  spark.position.copy(b);
+  scene.add(line, spark);
+  tracers.push({ line, spark, life: 0.12 });
+}
+function updateTracers(dt) {
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    const t = tracers[i];
+    t.life -= dt;
+    t.line.material.opacity = Math.max(0, t.life / 0.12);
+    t.spark.material.opacity = Math.max(0, t.life / 0.12);
+    if (t.life <= 0) {
+      scene.remove(t.line, t.spark);
+      t.line.geometry.dispose(); t.line.material.dispose(); t.spark.material.dispose();
+      tracers.splice(i, 1);
+    }
+  }
+}
+
+const fwd = new THREE.Vector3();
+function forward() { return fwd.set(0, 0, -1).applyQuaternion(camera.quaternion); }
+
+function tryShoot(now) {
+  if (!(S.team === 'seeker' && S.alive && S.phase === 'seek')) return;
+  if (now - S.lastShot < CONFIG.fireInterval * 1000) return;
+  const unlimited = active('ammo');
+  if (!unlimited && ammoLeft() <= 0) {
+    if (now - S.lastEmpty > 700) { sfx.empty(); S.lastEmpty = now; showMsg('Keine Munition – zurück zum gelben Spawn!'); }
+    return;
+  }
+  S.lastShot = now;
+  if (!unlimited) S.shotSeq++;
+  const o = camera.position.clone(), d = forward().clone();
+  socket.emit('shoot', { o: o.toArray(), d: d.toArray() });
+  // Lokaler Treffpunkt nur für die Optik
+  let { t: best } = raycastWorld(S.world, o.toArray(), d.toArray());
+  for (const ot of S.others.values()) {
+    const p = ot.data;
+    if (!p.a || p.t !== 'hider') continue;
+    const b = (p.pr && !p.ef.disguise) ? propAABBYaw(p.pr, ot.pos.x, ot.pos.y, ot.pos.z, p.py) : humanAABB(ot.pos.x, ot.pos.y, ot.pos.z, HUMAN.radius, HUMAN.height);
+    const t = rayAABB(o.toArray(), d.toArray(), b.min, b.max, best);
+    if (t !== null && t < best) best = t;
+  }
+  const muzzle = new THREE.Vector3(0, 0.02, -0.62);
+  gun.localToWorld(muzzle);
+  addTracer(muzzle, o.clone().addScaledVector(d, best));
+  gun.userData.flash.visible = true;
+  setTimeout(() => { gun.userData.flash.visible = false; }, 45);
+  S.recoil = 1;
+  sfx.shot(0.8);
+}
+
+function findTransformTarget() {
+  if (S.team !== 'hider' || !S.alive) return null;
+  const o = camera.position.toArray(), d = forward().toArray();
+  const r = raycastWorld(S.world, o, d, 40);
+  if (!r.hit || !r.hit.prop || PROPS[r.hit.type].noTransform) return null;
+  const hx = o[0] + d[0] * r.t, hz = o[2] + d[2] * r.t;
+  if (Math.hypot(hx - S.me.pos[0], hz - S.me.pos[2]) > CONFIG.transformRange) return null;
+  return r.hit.type;
+}
+
+// ------------------------------------------------------------------ Spiel-Schleife
+const clock = new THREE.Clock();
+const tmpV = new THREE.Vector3();
+
+function controlPlayer(dt, now) {
+  const frozen = S.team === 'seeker' && S.phase === 'hide';
+  S.yaw -= input.lookX;
+  S.pitch = Math.max(-1.45, Math.min(1.45, S.pitch - input.lookY));
+
+  let speed = S.team === 'seeker' ? CONFIG.seekerSpeed : CONFIG.hiderSpeed;
+  if (active('speed')) speed *= 1.6;
+  const sy = Math.sin(S.yaw), cy = Math.cos(S.yaw);
+  const mx = input.move.x, mz = input.move.z;
+  S.me.vel[0] = frozen ? 0 : (cy * mx - sy * mz) * speed;
+  S.me.vel[2] = frozen ? 0 : (-sy * mx - cy * mz) * speed;
+  if (input.jump && S.me.onGround && !frozen) S.me.vel[1] = CONFIG.jumpSpeed;
+
+  const h = myHeight();
+  const steps = Math.ceil(dt / 0.02);
+  for (let i = 0; i < steps; i++) moveBody(S.world, S.me, dt / steps, HUMAN.radius, h);
+
+  if (S.team === 'hider') {
+    if (input.lock && S.prop) { S.rotLock = !S.rotLock; showMsg(S.rotLock ? '🔒 Drehung gesperrt' : '🔓 Drehung frei'); $('btnLock').textContent = S.rotLock ? '🔒' : '🔓'; }
+    if (!S.rotLock) S.propYaw = S.yaw;
+    S.transformTarget = findTransformTarget();
+    if (input.act && S.transformTarget && now - S.lastTransform > CONFIG.transformCooldown * 1000) {
+      S.prop = S.transformTarget;
+      S.lastTransform = now;
+      socket.emit('transform', { type: S.prop });
+      sfx.transform();
+      showMsg(`Du bist jetzt: ${PROPS[S.prop].name}`);
+    }
+  }
+  if (S.team === 'seeker' && input.fire) tryShoot(now);
+  if (input.item >= 0) useItem(input.item);
+
+  // Kamera
+  if (S.team === 'seeker') {
+    camera.position.set(S.me.pos[0], S.me.pos[1] + HUMAN.eye, S.me.pos[2]);
+    camera.rotation.set(S.pitch, S.yaw, 0);
+    gun.visible = true;
+    S.recoil = Math.max(0, S.recoil - dt * 10);
+    gun.position.set(0.16, -0.15 + S.recoil * 0.008, -0.3 + S.recoil * 0.03);
+    gun.rotation.x = S.recoil * 0.12;
+    setSelf(null);
+  } else {
+    gun.visible = false;
+    const pivot = tmpV.set(S.me.pos[0], S.me.pos[1] + Math.max(0.9, h * 0.85), S.me.pos[2]);
+    const cp = Math.cos(S.pitch);
+    const dir = [-sy * cp, Math.sin(S.pitch), -cy * cp];
+    let dist = 3.4 + h * 0.5;
+    const r = raycastWorld(S.world, pivot.toArray(), dir.map(v => -v), dist);
+    if (r.t < dist) dist = Math.max(0.3, r.t - 0.25);
+    camera.position.set(pivot.x - dir[0] * dist, pivot.y - dir[1] * dist, pivot.z - dir[2] * dist);
+    camera.rotation.set(S.pitch, S.yaw, 0);
+    setSelf(appearanceKey('hider', S.prop, active('disguise')));
+    const m = S.self.model;
+    m.position.set(S.me.pos[0], S.me.pos[1], S.me.pos[2]);
+    m.rotation.y = S.self.key.startsWith('prop:') ? S.propYaw : S.yaw;
+  }
+}
+
+function spectate(dt) {
+  S.yaw -= input.lookX;
+  S.pitch = Math.max(-1.5, Math.min(1.5, S.pitch - input.lookY));
+  camera.rotation.set(S.pitch, S.yaw, 0);
+  const f = forward().clone();
+  const right = tmpV.set(Math.cos(S.yaw), 0, -Math.sin(S.yaw));
+  const sp = 11 * dt;
+  S.spec.addScaledVector(f, input.move.z * sp).addScaledVector(right, input.move.x * sp);
+  if (input.up) S.spec.y += sp;
+  if (input.down) S.spec.y -= sp;
+  const H = S.map.half;
+  S.spec.x = Math.max(-H, Math.min(H, S.spec.x));
+  S.spec.z = Math.max(-H, Math.min(H, S.spec.z));
+  S.spec.y = Math.max(0.5, Math.min(40, S.spec.y));
+  camera.position.copy(S.spec);
+}
+
+let lastHud = 0;
+function updateHud(now) {
+  if (now - lastHud < 100) return;
+  lastHud = now;
+  const hiding = S.phase === 'hide';
+  $('phaseLabel').textContent = hiding ? 'VERSTECKPHASE' : 'JAGD';
+  $('phaseLabel').style.color = hiding ? '#7fffd4' : '#ff8a7a';
+  $('timer').textContent = fmt(hiding ? S.hideLeft : S.timeLeft);
+  if (S.snap) {
+    const hs = S.snap.ps.filter(p => p.t === 'hider'), ss = S.snap.ps.filter(p => p.t === 'seeker');
+    $('counts').textContent = `🎭 ${hs.filter(p => p.a).length}/${hs.length} versteckt · 🔫 ${ss.length} Sucher`;
+  }
+  $('nextItem').textContent = S.nextItem >= 0 ? `Nächstes Item in ${fmt(S.nextItem)}` : '';
+  const blind = S.team === 'seeker' && S.alive && hiding;
+  $('blind').classList.toggle('hidden', !blind);
+  if (blind) $('blindTimer').textContent = fmt(S.hideLeft);
+
+  if (S.team === 'hider' && S.alive) {
+    $('hpFill').style.width = `${(S.hp / CONFIG.maxHp) * 100}%`;
+    $('hpFill').style.background = S.hp > 50 ? 'linear-gradient(90deg,#2ecc71,#7bed9f)' : S.hp > 25 ? 'linear-gradient(90deg,#f39c12,#f7c46c)' : 'linear-gradient(90deg,#e74c3c,#ff7f6e)';
+    $('hpText').textContent = S.hp;
+  }
+  if (S.team === 'seeker') {
+    const a = ammoLeft();
+    $('ammoText').textContent = active('ammo') ? '∞' : a;
+    $('ammoBox').classList.toggle('empty', a === 0 && !active('ammo'));
+  }
+  const eff = Object.entries(S.effects).filter(([, v]) => v > now)
+    .map(([k, v]) => `<div class="eff">${ITEMS[k].icon} ${ITEMS[k].name} ${Math.ceil((v - now) / 1000)}s</div>`).join('');
+  $('effects').innerHTML = eff;
+  let hint = '';
+  if (S.team === 'hider' && S.alive && S.transformTarget && S.transformTarget !== S.prop) {
+    hint = `${isTouch ? '🎭' : '[E]'} Verwandeln in: ${PROPS[S.transformTarget].name}`;
+  } else if (S.team === 'hider' && S.alive && !S.prop) {
+    hint = 'Ziel auf ein Objekt in deiner Nähe, um dich zu verwandeln';
+  } else if (!S.alive && S.screen === 'game') {
+    hint = isTouch ? 'Zuschauer: frei herumfliegen' : 'Zuschauer: WASD fliegen · Leertaste hoch · Shift runter';
+  }
+  if ($('hint').textContent !== hint) $('hint').textContent = hint;
+
+  // Punktestand
+  const showScore = input.score && S.snap;
+  $('score').classList.toggle('hidden', !showScore);
+  if (showScore) {
+    const rows = S.snap.ps.filter(p => p.t !== 'spec').sort((a, b) => (a.t > b.t ? 1 : -1)).map(p =>
+      `<tr class="${p.t} ${p.a ? '' : 'dead'}"><td>${esc(p.n)}${p.id === S.id ? ' (du)' : ''}</td><td>${p.t === 'seeker' ? 'Sucher' : 'Verstecker'}</td><td>${p.a ? (p.t === 'hider' ? 'versteckt' : 'jagt') : 'gefunden'}</td></tr>`).join('');
+    $('scoreBody').innerHTML = `<table><tr><th>Name</th><th>Team</th><th>Status</th></tr>${rows}</table>`;
+  }
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, clock.getDelta());
+  const now = performance.now();
+
+  if (S.screen === 'game' && S.world) {
+    if (S.alive) controlPlayer(dt, now);
+    else { spectate(dt); gun.visible = false; }
+    if (S.alive && now - S.lastSend > 1000 / CONFIG.netRate && (S.phase === 'hide' || S.phase === 'seek')) {
+      S.lastSend = now;
+      socket.emit('st', { p: S.me.pos, y: S.yaw, pi: S.pitch, py: S.propYaw, tp: S.tp });
+    }
+    updateOthers(dt);
+    updateHud(now);
+  } else if (S.screen === 'end') {
+    updateOthers(dt);
+  } else {
+    // Lobby: Kamera kreist über der Map
+    S.orbit += dt * 0.08;
+    const H = S.map.half;
+    camera.position.set(Math.cos(S.orbit) * H * 1.05, H * 0.75, Math.sin(S.orbit) * H * 1.05);
+    camera.lookAt(0, 0, 0);
+    gun.visible = false;
+  }
+  if (S.mapGroup?.userData.spawnRing) S.mapGroup.userData.spawnRing.material.opacity = 0.6 + 0.3 * Math.sin(now / 300);
+  updateTracers(dt);
+  consumeInput();
+  renderer.render(scene, camera);
+}
+
+initInput(canvas);
+setScreen('menu');
+frame();
+
+// Für Tests im Browser
+window.__tj = S;
