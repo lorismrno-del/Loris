@@ -5,7 +5,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { PROPS } from '../shared/props.js';
 import { CHARACTERS } from '../shared/characters.js';
 import { Q } from './quality.js';
-import { KINDS, material, projectUV, grassBladeTexture } from './textures.js';
+import { KINDS, material, projectUV, grassBladeTexture, leafTexture } from './textures.js';
 
 export const FX_LAYER = 1; // Namensschilder, Gras, Effekte (ohne Umgebungsverdeckung)
 
@@ -325,16 +325,74 @@ export function characterThumbs(size = 160) {
   return thumbCache;
 }
 
-// Laufanimation: speed in m/s
+// Lauf- und Rennanimation: speed in m/s (ab ~6 m/s wird gerannt: weiter ausholen, nach vorn lehnen)
 export function animateHuman(model, speed, dt) {
   const a = model?.userData.anim;
   if (!a) return;
   const k = Math.min(1, speed / 5);
-  a.phase += dt * (4 + speed * 1.6) * (k > 0.05 ? 1 : 0);
-  const sw = Math.sin(a.phase) * 0.65 * k;
+  const run = Math.max(0, Math.min(1, (speed - 5.8) / 1.6));
+  a.phase += dt * (4 + speed * 1.45) * (k > 0.05 ? 1 : 0);
+  const sw = Math.sin(a.phase) * (0.62 + 0.38 * run) * k;
   a.legs[0].rotation.x = sw; a.legs[1].rotation.x = -sw;
-  if (!a.seeker) { a.arms[0].rotation.x = -sw * 0.8; a.arms[1].rotation.x = sw * 0.8; }
-  model.position.y += Math.abs(Math.cos(a.phase)) * 0.03 * k;
+  if (!a.seeker) {
+    const as = 0.75 + 0.55 * run;
+    a.arms[0].rotation.x = -sw * as; a.arms[1].rotation.x = sw * as;
+    a.arms[0].rotation.z = -0.12 * run; a.arms[1].rotation.z = 0.12 * run;
+  }
+  a.lean = (a.lean || 0) + ((-0.04 * k - 0.16 * run) - (a.lean || 0)) * Math.min(1, dt * 8);
+  model.rotation.order = 'YXZ';
+  model.rotation.x = a.lean;
+  model.position.y += Math.abs(Math.cos(a.phase)) * (0.03 + 0.05 * run) * k;
+}
+
+// ---------------------------------------------------------------- Aufgaben-Stationen
+const QB = (w, h, d, x, y, z, c, m = 'metal', o = {}) => ({ s: 'box', w, h, d, x, y, z, c, m, ...o });
+const QC = (rt, rb, h, x, y, z, c, m = 'metal', o = {}) => ({ s: 'cyl', rt, rb, h, x, y, z, c, m, ...o });
+const QUEST_PARTS = {
+  fuse: [QB(0.12, 1.6, 0.12, 0, 0.8, 0.2, 0x5b6168), QB(0.8, 1.0, 0.32, 0, 1.2, 0, 0x8d969e, 'metal', { rad: 0.03 }),
+    QB(0.72, 0.08, 0.02, 0, 1.62, -0.165, 0xf2c230, 'paint'), QB(0.18, 0.12, 0.03, -0.2, 1.35, -0.17, 0x222222, 'plastic'),
+    QB(0.18, 0.12, 0.03, 0.2, 1.35, -0.17, 0x222222, 'plastic'), QB(0.08, 0.08, 0.03, 0.25, 0.9, -0.17, 0xff5533, 'plastic', { e: 2 })],
+  radio: [QB(1.1, 0.05, 0.6, 0, 0.78, 0, 0x8b5a2b, 'wood'), ...[[-0.5, -0.25], [0.5, -0.25], [-0.5, 0.25], [0.5, 0.25]].map(([x, z]) => QB(0.05, 0.76, 0.05, x, 0.38, z, 0x5c3b1c, 'wood')),
+    QB(0.5, 0.28, 0.3, -0.1, 0.95, 0, 0x3c4a3a, 'metal', { rad: 0.02 }), QC(0.04, 0.04, 0.02, -0.25, 0.98, -0.16, 0xdddddd, 'metal', { r: [Math.PI / 2, 0, 0] }),
+    QB(0.12, 0.06, 0.02, 0.02, 1.0, -0.16, 0x9fffa0, 'plastic', { e: 1.5 }), QC(0.008, 0.008, 0.9, 0.1, 1.5, 0.05, 0x333333, 'metal')],
+  dig: [{ s: 'blob', r: 0.55, x: 0, y: 0.08, z: 0, c: 0x5a4330, m: 'rock', sy: 0.35, seed: 31 }, QC(0.02, 0.02, 1.1, 0.35, 0.6, 0.1, 0x7a5a3a, 'wood', { r: [0.2, 0, 0.35] }),
+    QB(0.22, 0.28, 0.03, 0.18, 0.1, 0.05, 0x8d949b, 'metal', { r: [0.2, 0, 0.35] }), QB(0.12, 0.6, 0.02, -0.45, 0.3, 0.3, 0xc9a45c, 'wood', { r: [0, 0.4, 0.1] })],
+  pc: [QB(1.2, 0.05, 0.6, 0, 0.76, 0, 0xd9d9d9, 'plastic'), QB(0.05, 0.74, 0.55, -0.55, 0.37, 0, 0xbfbfbf, 'plastic'), QB(0.05, 0.74, 0.55, 0.55, 0.37, 0, 0xbfbfbf, 'plastic'),
+    QB(0.62, 0.4, 0.04, 0, 1.08, 0.12, 0x1a1a1a, 'plastic', { rad: 0.01 }), QB(0.56, 0.34, 0.01, 0, 1.08, 0.098, 0x3aa0ff, 'plastic', { e: 1.6 }),
+    QB(0.06, 0.12, 0.06, 0, 0.84, 0.16, 0x1a1a1a, 'plastic'), QB(0.45, 0.02, 0.15, 0, 0.79, -0.12, 0x2a2a2a, 'plastic')],
+  valve: [QC(0.12, 0.12, 1.4, 0, 0.7, 0.2, 0x6f7a82), QC(0.1, 0.1, 1.2, 0, 0.5, 0.2, 0x6f7a82, 'metal', { r: [0, 0, Math.PI / 2] }),
+    QC(0.15, 0.15, 0.08, 0, 0.5, 0.2, 0x4d555c, 'metal', { r: [0, 0, Math.PI / 2] }), QC(0.03, 0.03, 0.35, 0, 1.0, 0.0, 0x4d555c, 'metal', { r: [Math.PI / 2, 0, 0] }),
+    { s: 'torus', R: 0.2, t: 0.03, x: 0, y: 1.0, z: -0.18, c: 0xc0392b, m: 'paint' }, QB(0.04, 0.36, 0.04, 0, 1.0, -0.18, 0xc0392b, 'paint')],
+};
+export function buildQuestStation(type) {
+  const g = new THREE.Group();
+  for (const p of QUEST_PARTS[type] || QUEST_PARTS.fuse) g.add(partMesh(p, false));
+  mergeGroup(g, false);
+  // Lichtsäule: weithin sichtbar, gelb = offen, grün = erledigt
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.45, 16, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffa31a, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 8; beam.layers.set(FX_LAYER);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 1.9, 40),
+    new THREE.MeshBasicMaterial({ color: 0xffc94a, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; ring.layers.set(FX_LAYER);
+  g.add(beam, ring);
+  g.userData.beam = beam; g.userData.ring = ring;
+  return g;
+}
+
+// Geist eines gefundenen Versteckers: Mitspieler können ihn zurückholen
+export function buildGhost() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0x8fe9ff, transparent: true, opacity: 0.35, depthWrite: false, toneMapped: false });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.7, 4, 10), mat);
+  body.position.y = 0.9;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), mat);
+  head.position.y = 1.55;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.2, 40), new THREE.MeshBasicMaterial({ color: 0x8fe9ff, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
+  for (const m of [body, head, ring]) { m.layers.set(FX_LAYER); g.add(m); }
+  g.userData.ring = ring; g.userData.mat = mat;
+  return g;
 }
 
 // ---------------------------------------------------------------- Waffe (Ich-Perspektive)
@@ -396,9 +454,10 @@ function mergeAll(geos) {
 export function buildMap(map, shadows) {
   const root = new THREE.Group();
   const gsize = map.half * 2 + 200;
-  const groundGeo = new THREE.PlaneGeometry(gsize, gsize, 1, 1).rotateX(-Math.PI / 2);
+  const groundGeo = new THREE.PlaneGeometry(gsize, gsize, 120, 120).rotateX(-Math.PI / 2);
   projectUV(groundGeo, KINDS[map.groundTex].tile);
-  const ground = new THREE.Mesh(groundGeo, material(map.groundTex, map.ground));
+  groundColors(groundGeo, map);
+  const ground = new THREE.Mesh(groundGeo, material(map.groundTex, 0xffffff, { vc: true }));
   ground.receiveShadow = true;
   root.add(ground);
 
@@ -452,8 +511,167 @@ export function buildMap(map, shadows) {
   root.add(ring, disk, label);
   root.userData.spawnRing = ring;
 
-  if (map.grass && Q.grass > 0) root.add(buildGrass(map, Q.grass));
+  if (map.grass && Q.grass > 0) root.add(buildGrass(map, Math.round(Q.grass * Math.min(2.2, (map.half / 32) ** 2))));
+  const trees = map.props.filter(p => p.type === 'tree');
+  if (trees.length) root.add(buildFoliage(trees, shadows));
+  root.add(buildBackdrop(map));
   return root;
+}
+
+// ---------------------------------------------------------------- Boden: Farbflecken statt einer Einheitsfarbe
+function vnoise(x, z, seed = 1) {
+  const h = (i, j) => { let n = Math.imul(i * 374761393 + j * 668265263 + seed * 982451653, 1274126177); n ^= n >>> 13; return ((Math.imul(n, 1103515245) >>> 0) / 4294967296); };
+  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+  const a = h(xi, zi), b = h(xi + 1, zi), c = h(xi, zi + 1), d = h(xi + 1, zi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function groundColors(geo, map) {
+  const pos = geo.attributes.position, n = pos.count, col = new Float32Array(n * 3);
+  const base = new THREE.Color(map.ground), c = new THREE.Color();
+  const grassy = map.groundTex === 'grass';
+  const dry = new THREE.Color(grassy ? 0x9a9a52 : 0x8a8478), dark = new THREE.Color(grassy ? 0x3f6e33 : 0x55575a);
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const n1 = vnoise(x / 9, z / 9, 3) * 0.6 + vnoise(x / 3.2, z / 3.2, 7) * 0.4;
+    const n2 = vnoise(x / 14 + 40, z / 14, 11);
+    c.copy(base);
+    if (n2 > 0.55) c.lerp(dry, Math.min(1, (n2 - 0.55) * 2.2) * 0.55);
+    if (n1 < 0.42) c.lerp(dark, (0.42 - n1) * 1.6);
+    c.multiplyScalar(0.88 + n1 * 0.24);
+    // außerhalb der Map etwas dunkler und satter (Wiese / Gelände)
+    const out = Math.max(Math.abs(x), Math.abs(z)) - map.half;
+    if (out > 0) c.lerp(grassy ? dark : new THREE.Color(0x5d7247), Math.min(0.6, out / 30));
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
+
+// ---------------------------------------------------------------- Baumkronen aus Blätter-Büscheln (mit Wind)
+function windShader(sh, amount) {
+  sh.uniforms.uWind = windUniform;
+  sh.vertexShader = 'uniform float uWind;\nattribute vec3 aNrm;\n' + sh.vertexShader
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 wp0 = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      float sw = sin(uWind * 1.3 + wp0.x * 0.21 + wp0.z * 0.17) + 0.35 * sin(uWind * 2.9 + wp0.y * 1.7);
+      transformed.x += sw * ${amount.toFixed(3)} * (position.y + 0.6);
+      transformed.z += sw * ${(amount * 0.6).toFixed(3)} * (position.y + 0.6);`)
+    .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
+      transformedNormal = normalize(normalMatrix * aNrm);`);
+}
+function buildFoliage(trees, shadows) {
+  const per = Q.leaf || 14;
+  const quads = [];
+  for (let k = 0; k < 2; k++) quads.push(new THREE.PlaneGeometry(1, 1).rotateY(k * Math.PI / 2));
+  const geo = mergeGeometries(quads);
+  const count = trees.length * per;
+  const nrm = new Float32Array(count * 3);
+  const mat = new THREE.MeshStandardMaterial({ map: leafTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 });
+  mat.onBeforeCompile = sh => windShader(sh, 0.05);
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  let seed = 3;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color(), d = new THREE.Vector3();
+  let i = 0;
+  for (const t of trees) {
+    const hue = 0.24 + rnd() * 0.07, yaw = rnd() * Math.PI * 2;
+    for (let k = 0; k < per; k++) {
+      // Punkt auf der Oberfläche der Krone (oben dichter)
+      d.set(rnd() * 2 - 1, rnd() * 1.6 - 0.55, rnd() * 2 - 1);
+      if (d.lengthSq() < 0.05) d.set(0, 1, 0);
+      d.normalize();
+      const rr = 0.8 + rnd() * 0.3;
+      p.set(t.x + (Math.cos(yaw) * d.x - Math.sin(yaw) * d.z) * 1.75 * rr, 3.95 + d.y * 1.45 * rr, t.z + (Math.sin(yaw) * d.x + Math.cos(yaw) * d.z) * 1.65 * rr);
+      const s = 1.0 + rnd() * 0.7;
+      q.setFromEuler(e.set((rnd() - 0.5) * 0.8, rnd() * Math.PI, (rnd() - 0.5) * 0.8));
+      m4.compose(p, q, sc.set(s, s, s));
+      mesh.setMatrixAt(i, m4);
+      const l = 0.62 + d.y * 0.1 + rnd() * 0.14;
+      mesh.setColorAt(i, c.setHSL(hue, 0.3, l));
+      const nx = p.x - t.x, ny = p.y - 3.6, nz = p.z - t.z, len = Math.hypot(nx, ny + 0.8, nz) || 1;
+      nrm[i * 3] = nx / len; nrm[i * 3 + 1] = (ny + 0.8) / len; nrm[i * 3 + 2] = nz / len;
+      i++;
+    }
+  }
+  geo.setAttribute('aNrm', new THREE.InstancedBufferAttribute(nrm, 3));
+  mesh.castShadow = shadows; mesh.receiveShadow = true;
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
+// ---------------------------------------------------------------- Hintergrund hinter der Map-Grenze
+function buildBackdrop(map) {
+  const g = new THREE.Group();
+  const H = map.half;
+  let seed = 77;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const ring = (r1, r2, fn) => { for (let k = 0; k < 4000; k++) { const x = (rnd() * 2 - 1) * r2, z = (rnd() * 2 - 1) * r2; const m = Math.max(Math.abs(x), Math.abs(z)); if (m > r1 && m < r2 && fn(x, z) === false) return; } };
+
+  // Hügel ganz hinten
+  const seg = 96, R1 = H + 70, R2 = H + 190;
+  const pos = [], col = [], idx = [];
+  const hc = new THREE.Color(map.backdrop === 'city' ? 0x6f7f6a : 0x4f7344), far = new THREE.Color(0x8fa6b8), c = new THREE.Color();
+  for (let i = 0; i <= seg; i++) {
+    const a = i / seg * Math.PI * 2;
+    const h = 14 + 22 * vnoise(Math.cos(a) * 3 + 5, Math.sin(a) * 3 + 5, 4) + 10 * vnoise(Math.cos(a) * 9, Math.sin(a) * 9, 9);
+    pos.push(Math.cos(a) * R1, -1, Math.sin(a) * R1, Math.cos(a) * (R1 + R2) / 2, h * 0.6, Math.sin(a) * (R1 + R2) / 2, Math.cos(a) * R2, h, Math.sin(a) * R2);
+    for (const k of [0, 0.4, 0.8]) { c.copy(hc).lerp(far, k); col.push(c.r, c.g, c.b); }
+    if (i < seg) { const b = i * 3; idx.push(b, b + 3, b + 1, b + 1, b + 3, b + 4, b + 1, b + 4, b + 2, b + 2, b + 4, b + 5); }
+  }
+  const hg = new THREE.BufferGeometry();
+  hg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  hg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  hg.setIndex(idx); hg.computeVertexNormals();
+  g.add(new THREE.Mesh(hg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+
+  // Bäume rund um die Map (einfach, werden vom Dunst verschluckt)
+  const nTrees = map.backdrop === 'city' ? 70 : map.backdrop === 'suburb' ? 160 : 260;
+  const cone = new THREE.ConeGeometry(2.2, 6.5, 7).translate(0, 5.2, 0), trunk = new THREE.CylinderGeometry(0.25, 0.35, 2.2, 5).translate(0, 1.1, 0);
+  const blob = new THREE.IcosahedronGeometry(2.6, 1).scale(1, 0.9, 1).translate(0, 4.6, 0);
+  const tc = (geo, color) => { const gg = geo.toNonIndexed(); const n = gg.attributes.position.count, a = new Float32Array(n * 3); c.set(color); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); gg.setAttribute('color', new THREE.BufferAttribute(a, 3)); return gg; };
+  const pine = mergeGeometries([tc(cone, 0x4c7a40), tc(trunk, 0x6a5038)]), leafy = mergeGeometries([tc(blob, 0x5e8f45), tc(trunk, 0x6a5038)]);
+  const tmat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1c2a18 });
+  for (const [geo, n] of [[pine, Math.round(nTrees * 0.45)], [leafy, Math.round(nTrees * 0.55)]]) {
+    const im = new THREE.InstancedMesh(geo, tmat, n);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), cc = new THREE.Color();
+    let i = 0;
+    ring(H + 3, H + 60, (x, z) => {
+      if (i >= n) return false;
+      if (map.backdrop === 'city' && Math.max(Math.abs(x), Math.abs(z)) > H + 14) return;
+      const k = 0.8 + rnd() * 0.7;
+      im.setMatrixAt(i, m4.compose(v.set(x, 0, z), q.setFromAxisAngle(v.clone().set(0, 1, 0), rnd() * 6.3), s.set(k, k * (0.85 + rnd() * 0.4), k)));
+      im.setColorAt(i, cc.setHSL(0.27 + rnd() * 0.06, 0.3, 0.72 + rnd() * 0.22));
+      i++;
+    });
+    im.count = i;
+    im.computeBoundingSphere();
+    g.add(im);
+  }
+
+  // Häuser (Vorstadt) bzw. Hochhäuser (Stadt)
+  if (map.backdrop === 'city' || map.backdrop === 'suburb') {
+    const city = map.backdrop === 'city';
+    const n = city ? 90 : 46;
+    const body = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    const roof = new THREE.ConeGeometry(0.78, 0.45, 4).rotateY(Math.PI / 4).translate(0, 1.22, 0);
+    const geo = city ? tc(body, 0xffffff) : mergeGeometries([tc(body, 0xffffff), tc(roof, 0x8a3b2b)]);
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x2a2a2e }), n);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), cc = new THREE.Color();
+    let i = 0;
+    ring(city ? H + 18 : H + 10, city ? H + 85 : H + 45, (x, z) => {
+      if (i >= n) return false;
+      const w = city ? 8 + rnd() * 14 : 7 + rnd() * 4, d = city ? 8 + rnd() * 14 : 6 + rnd() * 4;
+      const h = city ? 10 + rnd() * rnd() * 60 : 5 + rnd() * 2.5;
+      const yaw = city ? 0 : Math.round(rnd() * 4) * Math.PI / 2;
+      im.setMatrixAt(i, m4.compose(v.set(x, 0, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), s.set(w, city ? h : h / 1.22, d)));
+      im.setColorAt(i, city ? cc.setHSL(0.58 + rnd() * 0.08, 0.06 + rnd() * 0.08, 0.5 + rnd() * 0.25) : cc.setHSL(0.1 + rnd() * 0.05, 0.25, 0.7 + rnd() * 0.15));
+      i++;
+    });
+    im.count = i;
+    im.computeBoundingSphere();
+    g.add(im);
+  }
+  return g;
 }
 
 // ---------------------------------------------------------------- Gras (instanziert, mit Wind)

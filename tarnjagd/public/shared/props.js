@@ -12,6 +12,24 @@ const T = (R, t, x, y, z, c, m = 'rubber', o = {}) => ({ s: 'torus', R, t, x, y,
 const WOOD = 0x9c6b3c, WOOD_D = 0x6e4a28, WOOD_L = 0xc49a63, METAL = 0xa4abb3, DARK = 0x2a2d31, IRON = 0x34383d;
 const PI = Math.PI;
 
+function car(color) {
+  const GL = 0x1b232b, TR = 0x161616, p = [
+    B(1.78, 0.56, 4.1, 0, 0.63, 0, color, 'paint', { rad: 0.14 }),
+    B(1.56, 0.52, 2.15, 0, 1.15, 0.2, color, 'paint', { rad: 0.16 }),
+    B(1.6, 0.36, 1.98, 0, 1.15, 0.2, GL, 'glass'),
+    B(1.82, 0.14, 0.12, 0, 0.5, -2.05, 0x2b2b2b, 'plastic'), B(1.82, 0.14, 0.12, 0, 0.5, 2.05, 0x2b2b2b, 'plastic'),
+    B(0.62, 0.16, 0.04, 0, 0.62, -2.06, 0x30343a, 'metal'),
+  ];
+  for (const s of [-1, 1]) {
+    p.push(B(0.32, 0.12, 0.05, 0.6 * s, 0.76, -2.06, 0xfff4d6, 'plastic', { e: 1.2 }), B(0.3, 0.1, 0.05, 0.62 * s, 0.76, 2.06, 0xd0201a, 'plastic', { e: 0.6 }));
+    p.push(B(0.1, 0.08, 0.2, 0.86 * s, 1.0, -0.65, color, 'paint'));
+    for (const z of [-1.3, 1.3]) {
+      p.push(C(0.34, 0.34, 0.24, 0.8 * s, 0.34, z, TR, 'rubber', { r: [0, 0, PI / 2] }), C(0.2, 0.2, 0.25, 0.8 * s, 0.34, z, 0xb9bec4, 'metal', { r: [0, 0, PI / 2] }));
+    }
+  }
+  return p;
+}
+
 const corners = (hx, hz) => [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]];
 
 function crate() {
@@ -136,6 +154,10 @@ export const PROPS = {
     C(0.14, 0.17, 0.3, 0, 0.15, 0, IRON, 'metal'), C(0.06, 0.08, 2.75, 0, 1.67, 0, IRON, 'metal'),
     C(0.1, 0.08, 0.06, 0, 3.0, 0, IRON, 'metal'), C(0.13, 0.1, 0.28, 0, 3.17, 0, 0xfff1b0, 'glass', { e: 7 }),
     C(0.02, 0.19, 0.1, 0, 3.35, 0, IRON, 'metal')] },
+  car: { name: 'Auto', noTransform: true, size: [1.85, 1.45, 4.2], parts: car(0xa3241c) },
+  carBlue: { name: 'Auto', noTransform: true, size: [1.85, 1.45, 4.2], parts: car(0x24508f) },
+  carWhite: { name: 'Auto', noTransform: true, size: [1.85, 1.45, 4.2], parts: car(0xd9dbdc) },
+  carGrey: { name: 'Auto', noTransform: true, size: [1.85, 1.45, 4.2], parts: car(0x4a4f55) },
   tree: { name: 'Baum', noTransform: true, size: [0.6, 5, 0.6], parts: [
     C(0.16, 0.28, 3.0, 0, 1.5, 0, 0x6b4a2b, 'bark'),
     C(0.05, 0.09, 1.2, 0.35, 2.6, 0, 0x6b4a2b, 'bark', { r: [0, 0, -0.7] }), C(0.05, 0.08, 1.0, -0.3, 2.8, 0.15, 0x6b4a2b, 'bark', { r: [0.3, 0, 0.8] }),

@@ -3,7 +3,8 @@ export const isTouch = (('ontouchstart' in window) || navigator.maxTouchPoints >
 
 export const input = {
   move: { x: 0, z: 0 }, lookX: 0, lookY: 0,
-  fire: false, jumpHeld: false, jump: false, act: false, lock: false, item: -1, score: false, up: false, down: false,
+  fire: false, jumpHeld: false, jump: false, act: false, actHeld: false, lock: false, item: -1, score: false, up: false, down: false,
+  sprint: false, wheel: 0, useSel: false, view: false, menu: false,
   enabled: false,
 };
 
@@ -13,6 +14,7 @@ const MOUSE_SENS = 0.0022, TOUCH_SENS = 0.0065;
 export function consumeInput() {
   input.lookX = 0; input.lookY = 0;
   input.jump = false; input.act = false; input.lock = false; input.item = -1;
+  input.wheel = 0; input.useSel = false; input.view = false; input.menu = false;
 }
 
 function updateMoveFromKeys() {
@@ -25,7 +27,9 @@ function updateMoveFromKeys() {
   const l = Math.hypot(x, z) || 1;
   input.move.x = x / l; input.move.z = z / l;
   input.up = keys.has('Space');
-  input.down = keys.has('ShiftLeft') || keys.has('KeyC');
+  input.down = keys.has('KeyC') || keys.has('ControlLeft');
+  input.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  input.actHeld = keys.has('KeyE');
 }
 
 export function initInput(canvas, onItemSlot) {
@@ -37,7 +41,8 @@ export function initInput(canvas, onItemSlot) {
     if (e.code === 'Space') { input.jump = true; e.preventDefault(); }
     if (e.code === 'KeyE') input.act = true;
     if (e.code === 'KeyF') input.lock = true;
-    if (e.code === 'KeyQ') input.item = 0;
+    if (e.code === 'KeyQ') input.useSel = true;
+    if (e.code === 'KeyV') input.view = true;
     if (e.code === 'Digit1') input.item = 0;
     if (e.code === 'Digit2') input.item = 1;
     if (e.code === 'Digit3') input.item = 2;
@@ -50,7 +55,16 @@ export function initInput(canvas, onItemSlot) {
   });
   addEventListener('blur', () => { keys.clear(); input.fire = false; input.score = false; updateMoveFromKeys(); });
 
-  canvas.addEventListener('mousedown', e => { if (document.pointerLockElement === canvas && e.button === 0) input.fire = true; });
+  canvas.addEventListener('mousedown', e => {
+    if (document.pointerLockElement !== canvas) return;
+    if (e.button === 0) input.fire = true;
+    if (e.button === 1 || e.button === 2) { e.preventDefault(); input.useSel = true; } // Mausrad-Klick oder rechte Taste: Item einsetzen
+  });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('wheel', e => {
+    if (!input.enabled || document.pointerLockElement !== canvas) return;
+    input.wheel += Math.sign(e.deltaY);
+  }, { passive: true });
   addEventListener('mouseup', e => { if (e.button === 0) input.fire = false; });
   addEventListener('mousemove', e => {
     if (document.pointerLockElement !== canvas) return;
@@ -93,6 +107,7 @@ function initTouch() {
         if (l > R) { dx = dx / l * R; dy = dy / l * R; }
         setKnob(dx, dy);
         input.move.x = dx / R; input.move.z = -dy / R;
+        input.sprint = l > R * 0.95; // Joystick ganz nach außen = rennen
       } else if (looks.has(t.identifier)) {
         const prev = looks.get(t.identifier);
         input.lookX += (t.clientX - prev.x) * TOUCH_SENS;
@@ -106,7 +121,7 @@ function initTouch() {
   const end = e => {
     for (const t of e.changedTouches) {
       if (t.identifier === joyId) {
-        joyId = null; input.move.x = 0; input.move.z = 0; setKnob(0, 0);
+        joyId = null; input.move.x = 0; input.move.z = 0; input.sprint = false; setKnob(0, 0);
         base.style.opacity = 0.6; base.style.left = '40px'; base.style.top = 'auto'; base.style.bottom = '40px';
       }
       looks.delete(t.identifier);
@@ -128,10 +143,13 @@ function initTouch() {
   const jumpBtn = document.getElementById('btnJump');
   jumpBtn.addEventListener('touchstart', e => { e.preventDefault(); input.jump = true; input.up = true; }, { passive: false });
   jumpBtn.addEventListener('touchend', e => { e.preventDefault(); input.up = false; });
-  tap('btnAct', () => { input.act = true; });
+  const act = document.getElementById('btnAct');
+  act.addEventListener('touchstart', e => { e.preventDefault(); input.act = true; input.actHeld = true; }, { passive: false });
+  const actEnd = e => { e.preventDefault(); input.actHeld = false; };
+  act.addEventListener('touchend', actEnd); act.addEventListener('touchcancel', actEnd);
+  tap('btnView', () => { input.view = true; });
   tap('btnLock', () => { input.lock = true; });
-  const sc = document.getElementById('btnScore');
-  sc.addEventListener('touchstart', e => { e.preventDefault(); input.score = !input.score; }, { passive: false });
+  tap('btnScore', () => { input.menu = true; });
   tap('btnFull', () => {
     const d = document.documentElement;
     if (!document.fullscreenElement) (d.requestFullscreen || d.webkitRequestFullscreen)?.call(d)?.catch?.(() => {});

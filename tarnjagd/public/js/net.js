@@ -1,6 +1,7 @@
 // Verbindung: online zum eigenen Server (Freunde) oder lokal im Browser (gegen COM, ohne Server).
 import { CONFIG } from '../shared/config.js';
 import { GameRoom } from '../shared/game.js';
+import { store } from './storage.js';
 
 export const ONLINE_AVAILABLE = typeof window.io === 'function';
 
@@ -15,7 +16,12 @@ export class LocalSocket {
   constructor({ bots = 5, difficulty = 'normal' } = {}) {
     this.handlers = {};
     this.id = 'du';
-    this.room = new GameRoom({ bots, difficulty });
+    // Gedächtnis der COM-Spieler (wo Verstecker gefunden wurden / überlebt haben) bleibt im Browser gespeichert
+    let memory = {};
+    try { memory = JSON.parse(store.get('tj-botmem') || '{}') || {}; } catch { memory = {}; }
+    let saveT = 0;
+    const onLearn = mem => { clearTimeout(saveT); saveT = setTimeout(() => store.set('tj-botmem', JSON.stringify(mem)), 500); };
+    this.room = new GameRoom({ bots, difficulty, memory, onLearn });
     this.conn = { id: this.id, emit: (ev, d) => { const c = clone(d); queueMicrotask(() => this.fire(ev, c)); } };
     this.timer = setInterval(() => this.room.tick(), 1000 / CONFIG.netRate);
     queueMicrotask(() => this.fire('connect'));

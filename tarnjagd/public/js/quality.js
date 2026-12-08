@@ -5,10 +5,10 @@ import { store, session } from './storage.js';
 
 // shadowBox: halbe Seitenlänge des Schattenbereichs um die Kamera (m), target: Ziel-FPS
 const PRESETS = {
-  ultra:   { label: 'Ultra',   pr: 1.5,  shadow: 4096, shadowBox: 42, post: true,  grass: 16000, tex: 512, nrm: true,  seg: 2, radial: 24, aniso: 8, target: 58 },
-  hoch:    { label: 'Hoch',    pr: 1.25, shadow: 2048, shadowBox: 34, post: false, grass: 10000, tex: 512, nrm: true,  seg: 2, radial: 18, aniso: 4, target: 55 },
-  mittel:  { label: 'Mittel',  pr: 1,    shadow: 1024, shadowBox: 24, post: false, grass: 5000,  tex: 512, nrm: true,  seg: 1, radial: 14, aniso: 2, target: 45 },
-  niedrig: { label: 'Niedrig', pr: 1,    shadow: 0,    shadowBox: 0,  post: false, grass: 1800,  tex: 256, nrm: false, seg: 1, radial: 10, aniso: 1, target: 30 },
+  ultra:   { label: 'Ultra',   pr: 1.5,  shadow: 4096, shadowBox: 42, post: true,  grass: 16000, tex: 512, nrm: true,  seg: 2, radial: 24, aniso: 8, leaf: 26, target: 58 },
+  hoch:    { label: 'Hoch',    pr: 1.25, shadow: 2048, shadowBox: 34, post: false, grass: 10000, tex: 512, nrm: true,  seg: 2, radial: 18, aniso: 4, leaf: 20, target: 55 },
+  mittel:  { label: 'Mittel',  pr: 1,    shadow: 1024, shadowBox: 24, post: false, grass: 5000,  tex: 512, nrm: true,  seg: 1, radial: 14, aniso: 2, leaf: 14, target: 45 },
+  niedrig: { label: 'Niedrig', pr: 1,    shadow: 0,    shadowBox: 0,  post: false, grass: 1800,  tex: 256, nrm: false, seg: 1, radial: 10, aniso: 1, leaf: 8, target: 30 },
 };
 
 // Grafikkarte erkennen (z. B. "NVIDIA GeForce GTX 1080", "Intel(R) UHD Graphics 620", "Apple GPU", "Adreno (TM) 650")

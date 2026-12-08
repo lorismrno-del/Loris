@@ -28,6 +28,7 @@ export const KINDS = {
   rubber:     { tile: 0.5, rough: 0.9,  nrm: 0.5 },
   clay:       { tile: 0.6, rough: 0.9,  nrm: 0.8 },
   water:      { tile: 4,   rough: 0.04, metal: 0.1, nrm: 1.2 },
+  asphalt:    { tile: 3,   rough: 0.88, nrm: 1.1 },
 };
 
 // ---------------------------------------------------------------- Rauschen (nahtlos kachelbar)
@@ -123,6 +124,13 @@ const PAINT = {
     if (st > 0.56) val += 0.12 + 0.08 * hash(Math.floor(u * 48), Math.floor(v * 48));
     val += 0.05 * (hash(x, y) - 0.5);
     return [val, val, val, st];
+  },
+  asphalt: (u, v, x, y) => {
+    const st = hash(x, y), patch = fbm(N, u, v, 3, 3, 4);
+    let val = 0.62 + 0.12 * patch + 0.1 * (st - 0.5) + 0.06 * fbm(N2, u, v, 64, 64, 2);
+    if (st > 0.97) val += 0.18;
+    const crack = Math.abs(fbm(N2, u, v, 5, 5, 3) - 0.5) < 0.006 ? -0.25 : 0;
+    return [val + crack, val + crack, (val + crack) * 1.02, 0.5 + 0.5 * st + crack];
   },
   sand: (u, v, x, y) => g(0.86 + 0.08 * fbm(N, u, v, 32) + 0.03 * Math.sin((v + fbm(N2, u, v, 4) * 0.2) * 80) + 0.04 * (hash(x, y) - 0.5)),
   stone: (u, v) => {
@@ -302,5 +310,31 @@ export function grassBladeTexture() {
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   texCache.set('_blades', t);
+  return t;
+}
+
+// Blätter-Büschel für Baumkronen (transparente Karte mit vielen kleinen Blättern)
+export function leafTexture() {
+  if (texCache.has('_leaves')) return texCache.get('_leaves');
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 256;
+  const ctx = cv.getContext('2d');
+  const r = rand(17);
+  for (let i = 0; i < 150; i++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 104;
+    const x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d * 0.9;
+    const len = 9 + r() * 9, wid = len * (0.38 + r() * 0.15), ang = a + (r() - 0.5) * 1.4;
+    const l = 26 + r() * 26 - d * 0.06;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    ctx.fillStyle = `hsl(${85 + r() * 30}, ${40 + r() * 25}%, ${l}%)`;
+    ctx.beginPath(); ctx.ellipse(len / 2, 0, len / 2, wid / 2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `hsla(90, 30%, ${l + 12}%, 0.5)`; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, 0); ctx.stroke();
+    ctx.restore();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true;
+  texCache.set('_leaves', t);
   return t;
 }

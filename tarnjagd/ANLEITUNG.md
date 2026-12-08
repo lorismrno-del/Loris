@@ -5,7 +5,7 @@ Das Spiel ist **nicht öffentlich**: Es läuft auf deinem eigenen PC, und nur we
 
 Es gibt zwei Spielarten:
 
-- **🌐 Online mit Freunden:** läuft über den Server auf deinem PC (Schritte 1–3 unten). Freie Plätze kann der Host mit COM-Gegnern (Bots) auffüllen.
+- **🌐 Online mit Freunden:** läuft über den Server auf deinem PC (Schritte 1–3 unten). Mit „Online starten“ bekommst du sogar einen Internet-Link für Freunde. Freie Plätze kann der Host mit COM-Gegnern (Bots) auffüllen.
 - **🤖 Gegen COM spielen:** läuft komplett im Browser, ohne Server. Du spielst allein gegen bis zu 9 Bots. Das geht auch über den Handy-Link (siehe „Offline-Version“ unten).
 
 ## 1. Einmalig einrichten (auf deinem PC)
@@ -61,18 +61,17 @@ Beide Geräte müssen im **selben WLAN** sein. Gäste-WLANs blockieren oft die V
 
 ## 3. Mit Freunden über das Internet spielen
 
-Deine Freunde sind nicht in deinem WLAN? Dann brauchst du einen privaten Tunnel. Zwei kostenlose Wege:
+### Am einfachsten: „Online starten“
+1. Doppelklick auf **`Online starten.bat`** (Windows) bzw. **`Online starten.command`** (Mac).
+2. Beim ersten Mal fehlt evtl. das kostenlose Programm **cloudflared**. Das Fenster fragt, ob es installiert werden soll (Windows: mit „J“ bestätigen).
+   Alternativ: `cloudflared.exe` von https://github.com/cloudflare/cloudflared/releases herunterladen und in den Ordner `tarnjagd` legen. Mac: `brew install cloudflared`.
+3. Im Fenster erscheint **🌐 INTERNET-LINK für Freunde: `https://…trycloudflare.com`**.
+   Der Link steht auch in der **Lobby unter „Freunde einladen“**, mit 📋 Kopieren und 💬 WhatsApp-Knopf.
+4. Freunde öffnen den Link am Handy oder PC und drücken „🌐 Online mit Freunden“.
 
-### Weg A: Cloudflare Tunnel (am schnellsten)
-1. `cloudflared` installieren: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
-2. Während das Spiel läuft, in einem **zweiten** Terminal:
-   ```
-   cloudflared tunnel --url http://localhost:3000
-   ```
-3. Es erscheint ein Link wie `https://irgendwas-zufaellig.trycloudflare.com`. Diesen Link schickst du deinen Freunden.
-   Er ist zufällig und nicht auffindbar. Wenn du das Terminal schließt, ist er weg.
+Der Link ist zufällig und nicht auffindbar. Er gilt, solange das Fenster offen ist. Beim nächsten Start gibt es einen neuen.
 
-### Weg B: Tailscale (privates Netzwerk, nur für eingeladene Leute)
+### Alternative: Tailscale (privates Netzwerk, nur für eingeladene Leute)
 1. Du und deine Freunde installieren Tailscale (PC und Handy): https://tailscale.com
 2. Du lädst sie in dein Tailscale-Netz ein.
 3. Sie öffnen `http://<deine-Tailscale-IP>:3000` (die IP steht in der Tailscale-App).
@@ -92,10 +91,13 @@ Das erzeugt den Ordner `dist/` mit `index.html`, `style.css` und `game.js`. Dies
 | Modus | **👥 Teams** (2–10 Spieler, mit COM auffüllbar) oder **⚔️ 1 gegen 1** (siehe oben) |
 | Runde | 8 Minuten (1 gegen 1: 5 Minuten) |
 | Versteckzeit | 3 Minuten (1 gegen 1: 1:30). In dieser Zeit sehen die Sucher nichts und warten im Spawn |
-| Teams | zufällig, die Hälfte Sucher und die Hälfte Verstecker (bei 10 Spielern 5 gegen 5) |
-| Verstecker | 100 Leben, verwandeln sich in Objekte der Map |
-| Sucher | 56 Schuss, 3 Schaden pro Treffer. Nachladen nur im **gelben Kreis** am Spawn |
-| Sieg | Sucher: alle Verstecker gefunden. Verstecker: mindestens einer überlebt die 8 Minuten |
+| Teams | Die Hälfte Sucher, die Hälfte Verstecker. In der Lobby kannst du dir unter **„Dein Team“** Sucher 🔫 oder Verstecker 🎭 wünschen (🎲 Zufall = egal) |
+| Verstecker | 100 Leben, verwandeln sich in Objekte der Map, etwas schneller als die Sucher |
+| Sucher | 56 Schuss, **2 Schaden** pro Treffer. Nachladen nur im **gelben Kreis** am Spawn |
+| Aufgaben | Auf der Map stehen Stationen mit **gelber Lichtsäule** (Sicherung reparieren, Funkspruch senden, Schatz ausgraben, Daten hacken, Ventil aufdrehen). Verstecker gehen hin und halten **E** (Handy: 🔧) gedrückt, ca. 12 Sekunden, zu zweit doppelt so schnell. Beim Arbeiten ist man als Mensch sichtbar, und ein Treffer unterbricht kurz |
+| Wiederbeleben | Wer gefunden wird, hinterlässt einen **Geist 👻**. Ein Verstecker hält dort 5 Sekunden **E** gedrückt und holt ihn zurück (mit 50 Leben, einmal pro Runde und Spieler) |
+| Sieg | Sucher: alle Verstecker gefunden. Verstecker: **alle Aufgaben erledigt** (sofort), oder bei Zeitende noch jemand am Leben **und** genug Aufgaben geschafft (z. B. 2 von 5, steht oben im Bild) |
+| Rennen | **Shift** (Handy: Joystick ganz nach außen). Kostet Ausdauer (blauer Balken), lädt sich beim Gehen wieder auf |
 | Items | alle 2:30 Minuten (1 gegen 1: alle 1:15) bekommt jeder ein zufälliges Item (max. 3 im Inventar) |
 
 **Sucher-Items**
@@ -110,9 +112,17 @@ Das erzeugt den Ordner `dist/` mit `index.html`, `style.css` und `game.js`. Dies
 
 ## Steuerung
 
-**PC und Laptop:** WASD laufen · Maus schauen · Linksklick schießen · Leertaste springen · **E** verwandeln (auf ein Objekt zielen) · **F** Drehung sperren · **1/2/3** oder **Q** Items · **Tab** Punktestand · **ESC** Maus freigeben
+**PC und Laptop:** WASD laufen · **Shift** rennen · Maus schauen · Linksklick schießen · Leertaste springen · **E** verwandeln (auf ein Objekt zielen) bzw. an Aufgaben/Geistern **gedrückt halten** · **F** Drehung sperren · **Mausrad** Item auswählen · **Rechtsklick** (oder Mausrad-Klick / Q) ausgewähltes Item einsetzen · **1/2/3** Item direkt · **V** Sucher-Ansicht wechseln (Ich-Ansicht ↔ von hinten) · **Tab** Punktestand · **ESC** Pause-Menü mit **„Spiel verlassen“**
 
-**Handy:** links ziehen = laufen · rechts wischen = schauen · 🔫 schießen (beim Halten auch zielen) · ⤒ springen · 🎭 verwandeln · 🔓 Drehung sperren · **gelber Item-Knopf** rechts setzt dein Item ein (hast du mehrere, wählst du es unten in der Leiste aus) · ☰ Punktestand · ⛶ Vollbild. Am besten im **Querformat** spielen.
+**Handy:** links ziehen = laufen (ganz nach außen = rennen) · rechts wischen = schauen · 🔫 schießen · ⤒ springen · 🎭 verwandeln (an Aufgaben wird er zu 🔧 – gedrückt halten) · 🔓 Drehung sperren · **gelber Item-Knopf** setzt dein Item ein (Auswahl unten in der Leiste) · 🎥 Sucher-Ansicht wechseln · ⏸ Pause / Spiel verlassen · ⛶ Vollbild. Am besten im **Querformat** spielen.
+
+Die Kamera ist als Verstecker (und als Sucher in der Ansicht „von hinten“) nah über der Schulter.
+
+## COM-Gegner lernen dazu
+
+Die Bots laufen über eine Wegsuche um Wände herum, hören, wenn jemand an einer Aufgabe arbeitet, bewachen Aufgaben und Geister, machen selbst Aufgaben und holen Mitspieler zurück.
+Sie merken sich pro Map, wo Verstecker gefunden wurden und wo sie überlebt haben, und nutzen das in den nächsten Runden.
+Gespeichert wird das im Browser (gegen COM) bzw. in der Datei `bot-gedaechtnis.json` neben dem Spiel (Online). Zum Zurücksetzen die Datei löschen.
 
 ## Grafik
 

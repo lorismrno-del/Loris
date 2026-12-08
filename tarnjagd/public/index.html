@@ -53,6 +53,12 @@
             <button id="botMinus" class="small">−</button><b id="botCount">0</b><button id="botPlus" class="small">+</button>
             <select id="diffSel"></select>
           </div>
+          <div id="teamBox"><h3>Dein Team</h3>
+          <div id="teamPick">
+            <button class="teamBtn" data-team="auto">🎲 Zufall</button>
+            <button class="teamBtn" data-team="seeker">🔫 Sucher</button>
+            <button class="teamBtn" data-team="hider">🎭 Verstecker</button>
+          </div></div>
           <h3>Charakter</h3>
           <div class="charPicker small"></div>
         </div>
@@ -66,6 +72,11 @@
           <div id="mapList"></div>
           <button id="startBtn" class="big">Runde starten</button>
           <p id="waitHost" class="muted small">Warte, bis der Host die Runde startet …</p>
+          <div id="invite" class="hidden">
+            <h3>Freunde einladen</h3>
+            <div id="inviteList"></div>
+            <p id="inviteNote" class="muted small"></p>
+          </div>
           <label class="qlabel">Grafik: <select class="qualitySel"></select></label>
           <p class="muted small">Auto = erkennt dein Gerät (empfohlen) · Ultra = Gaming-PC (z. B. GTX 1080) · Hoch = guter Laptop · Mittel = einfacher Laptop / gutes Handy · Niedrig = älteres Handy. Bei wenig FPS senkt das Spiel die Auflösung von selbst.</p>
         </div>
@@ -74,11 +85,14 @@
         <summary>Regeln &amp; Steuerung</summary>
         <div class="rules">
           <p><b>Runde:</b> 8 Minuten. Die Verstecker haben 3 Minuten, um sich in Objekte der Welt zu verwandeln und zu verstecken. Dann jagen die Sucher.</p>
-          <p><b>Sucher:</b> 56 Schuss, jeder Treffer macht 3 Schaden. Munition wird nur im Spawn (gelber Kreis) aufgefüllt.</p>
-          <p><b>Verstecker:</b> 100 Leben. Überlebt einer bis zum Ende, gewinnen die Verstecker.</p>
+          <p><b>Sucher:</b> 56 Schuss, jeder Treffer macht 2 Schaden. Munition gibt es nur im Spawn (gelber Kreis). Sucher sind etwas langsamer als Verstecker. Mit V (Handy: 🎥) wechselst du zwischen Ich-Ansicht und Ansicht von hinten.</p>
+          <p><b>Verstecker:</b> 100 Leben. Auf der Map gibt es <b>Aufgaben</b> (gelbe Lichtsäulen): hingehen und E gedrückt halten (Handy: 🔧). Sind alle erledigt, gewinnen die Verstecker sofort. Läuft die Zeit ab, gewinnen sie nur, wenn genug Aufgaben geschafft sind (oben steht, wie viele).</p>
+          <p><b>Wiederbeleben:</b> Wird ein Verstecker gefunden, bleibt ein Geist 👻 zurück. Ein Mitspieler kann ihn dort mit E (gedrückt halten) zurückholen – einmal pro Runde und Spieler.</p>
+          <p><b>Rennen:</b> Shift (Handy: Joystick ganz nach außen) – kostet Ausdauer (blauer Balken).</p>
+          <p><b>Teams:</b> In der Lobby kannst du dir Sucher oder Verstecker wünschen.</p>
           <p><b>Items</b> alle 2:30 Minuten. Sucher: Unendliche Munition, Schnelligkeit, Versteck-Visier. Verstecker: Immunitäts-Trank, Sucher-Trank, Teleport-Tausch.</p>
-          <p><b>PC:</b> WASD laufen · Maus schauen · Linksklick schießen · Leertaste springen · E verwandeln · F Drehung sperren · 1/2/3 Items · Tab Punkte</p>
-          <p><b>Handy:</b> Links ziehen laufen · Rechts wischen schauen · Knöpfe für Schießen, Springen, Verwandeln, Items. Am besten im Querformat.</p>
+          <p><b>PC:</b> WASD laufen · Shift rennen · Maus schauen · Linksklick schießen · Leertaste springen · E verwandeln / Aufgabe · F Drehung sperren · Mausrad Item wählen · Rechtsklick (oder Q) Item einsetzen · 1/2/3 Item direkt · V Ansicht · Tab Punkte · ESC Pause / Spiel verlassen</p>
+          <p><b>Handy:</b> Links ziehen laufen (ganz außen = rennen) · Rechts wischen schauen · Knöpfe für Schießen, Springen, Verwandeln/Aufgabe, Items · ⏸ Pause / Spiel verlassen. Am besten im Querformat.</p>
         </div>
       </details>
       <div id="joinInfo" class="muted small"></div>
@@ -97,6 +111,7 @@
     <div id="crosshair"></div>
     <div id="hitmarker"></div>
     <div id="hint"></div>
+    <div id="workBox" class="hidden"><div id="workLabel"></div><div id="workBar"><div id="workFill"></div></div></div>
     <div id="msg"></div>
     <div id="killfeed"></div>
     <div id="fps"></div>
@@ -105,6 +120,7 @@
       <div id="stats">
         <div id="hpBox"><div id="hpBar"><div id="hpFill"></div></div><span id="hpText">100</span></div>
         <div id="ammoBox"><span id="ammoText">56</span><span class="muted"> / 56</span></div>
+        <div id="staminaBar" title="Ausdauer"><div id="staminaFill"></div></div>
       </div>
       <div id="items"></div>
     </div>
@@ -115,7 +131,17 @@
   <div id="flash"></div>
   <div id="score" class="hidden"><div class="panel"><h2>Punktestand</h2><div id="scoreBody"></div></div></div>
   <div id="end" class="hidden"><div class="panel center"><h1 id="endTitle"></h1><div id="endBody"></div><p class="muted small">Gleich geht es zurück in die Lobby …</p></div></div>
-  <div id="clickToPlay" class="hidden"><div>Klicken zum Spielen</div><small>ESC = Maus freigeben</small></div>
+  <div id="pause" class="screen hidden"><div class="panel center">
+    <h2>Pause</h2>
+    <p class="muted small">Das Spiel läuft im Hintergrund weiter.</p>
+    <div class="pauseBtns">
+      <button id="resumeBtn" class="big">▶ Weiterspielen</button>
+      <button id="leaveGameBtn" class="big danger">🚪 Spiel verlassen</button>
+    </div>
+    <div id="pauseScore"></div>
+    <label class="qlabel">Grafik: <select class="qualitySel"></select></label>
+    <p class="muted small keysHelp">WASD laufen · Shift rennen · Leertaste springen · E verwandeln / Aufgabe / Wiederbeleben (gedrückt halten) · Mausrad Item wählen · Rechtsklick Item einsetzen · V Sucher-Ansicht · Tab Punkte · ESC Pause</p>
+  </div></div>
 
   <!-- Handy-Steuerung -->
   <div id="touch" class="hidden">
@@ -125,7 +151,8 @@
     <button id="btnAct" class="tbtn">🎭</button>
     <button id="btnItem" class="tbtn hidden"></button>
     <button id="btnLock" class="tbtn small">🔓</button>
-    <button id="btnScore" class="tbtn small">☰</button>
+    <button id="btnScore" class="tbtn small">⏸</button>
+    <button id="btnView" class="tbtn small hidden">🎥</button>
     <button id="btnFull" class="tbtn small">⛶</button>
   </div>
 

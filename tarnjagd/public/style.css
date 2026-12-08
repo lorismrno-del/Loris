@@ -90,8 +90,14 @@ th, td { padding: 6px 10px; text-align: left; } th { color: #a9b0bc; font-weight
 tr.seeker td:first-child { border-left: 4px solid #e74c3c; } tr.hider td:first-child { border-left: 4px solid #1abc9c; }
 tr.dead { opacity: .55; }
 #endTitle { font-size: 34px; }
-#clickToPlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,.45); font-size: 28px; font-weight: 800; cursor: pointer; gap: 6px; }
-#clickToPlay small { font-size: 14px; font-weight: 400; color: #ccc; }
+#pause { background: rgba(5,7,12,.6); z-index: 5; }
+#pause .panel { min-width: 340px; }
+#pauseScore { margin: 8px 0 14px; }
+.pauseBtns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 6px; }
+button.big.danger { background: #c0392b; color: #fff; }
+button.big.danger:hover { background: #d9503f; }
+.keysHelp { max-width: 520px; margin: 10px auto 0; line-height: 1.5; }
+.why { font-size: 17px; margin: 0 0 10px; color: #dfe3ea; }
 
 /* Touch */
 #touch { position: fixed; inset: 0; pointer-events: none; }
@@ -156,3 +162,23 @@ button.ghost { background: transparent; border: 1px solid #3a4152; float: right;
 #duelScore, #endScore { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0 10px; padding: 8px 12px; background: #1c2029; border-radius: 10px; font-size: 18px; }
 #duelScore b, #endScore b { font-size: 28px; color: #ffd166; }
 #duelScore i, #endScore i { font-style: normal; font-size: 24px; color: #6b7385; }
+
+/* Rennen, Aufgaben, Team-Wahl */
+#staminaBar { width: 90px; height: 6px; background: rgba(0,0,0,.5); border-radius: 3px; overflow: hidden; border: 1px solid rgba(255,255,255,.18); align-self: center; }
+#staminaFill { height: 100%; width: 100%; background: linear-gradient(90deg, #4fc3f7, #b3e5fc); }
+#staminaBar.low #staminaFill { background: #ff8a65; }
+#workBox { position: absolute; left: 50%; top: calc(50% + 46px); transform: translateX(-50%); text-align: center; background: rgba(0,0,0,.6); padding: 8px 14px; border-radius: 10px; min-width: 240px; }
+#workLabel { font-size: 15px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; }
+#workBar { height: 8px; background: rgba(255,255,255,.15); border-radius: 4px; overflow: hidden; }
+#workFill { height: 100%; width: 0; background: linear-gradient(90deg, #ffd166, #7bed9f); transition: width .1s; }
+#teamPick { display: flex; gap: 6px; margin-bottom: 12px; }
+.teamBtn { flex: 1; background: #1c2029; border: 2px solid transparent; padding: 8px 6px; font-size: 14px; }
+.teamBtn.sel { border-color: #ffb703; background: #2a2a22; }
+.pref { font-size: 14px; }
+#btnView { right: 124px; top: 10px; }
+#invite { margin-top: 14px; }
+.invRow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; padding: 6px 8px; background: #1c2029; border-radius: 8px; }
+.invRow .lbl { font-size: 13px; min-width: 72px; }
+.invRow code { flex: 1 1 100%; order: 3; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #0f1117; padding: 3px 6px; border-radius: 5px; color: #ffd166; font-size: 13px; user-select: text; -webkit-user-select: text; }
+.waBtn { padding: 6px 10px; border-radius: 10px; background: #1f8a4c; color: #fff; text-decoration: none; font-size: 14px; }
+@media (max-height: 520px) { #pause .panel { padding: 12px 18px; } #pause h2 { margin-bottom: 4px; } #pauseScore table { font-size: 13px; } #pauseScore td, #pauseScore th { padding: 3px 8px; } .keysHelp { display: none; } }

@@ -1,2 +1,5 @@
 node_modules/
 dist/
+bot-gedaechtnis.json
+cloudflared
+cloudflared.exe
