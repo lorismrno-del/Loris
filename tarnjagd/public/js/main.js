@@ -7,17 +7,22 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { CONFIG, ITEMS, HUMAN } from '/shared/config.js';
-import { MAPS, MAP_BY_ID } from '/shared/maps.js';
-import { PROPS, propAABBYaw } from '/shared/props.js';
-import { buildWorld, moveBody, raycastWorld, rayAABB, humanAABB } from '/shared/physics.js';
+import { CONFIG, ITEMS, HUMAN } from '../shared/config.js';
+import { MAPS, MAP_BY_ID } from '../shared/maps.js';
+import { PROPS, propAABBYaw } from '../shared/props.js';
+import { buildWorld, moveBody, raycastWorld, rayAABB, humanAABB } from '../shared/physics.js';
 import { input, consumeInput, initInput, isTouch } from './input.js';
-import { buildProp, buildHuman, animateHuman, buildGunView, buildMap, makeLabel, windUniform, FX_LAYER } from './models.js';
+import { buildProp, buildHuman, animateHuman, buildGunView, buildMap, makeLabel, windUniform, FX_LAYER, characterThumbs } from './models.js';
+import { CHARACTERS } from '../shared/characters.js';
+import { DIFFICULTIES } from '../shared/bots.js';
+import { ONLINE_AVAILABLE, onlineSocket, LocalSocket } from './net.js';
+import { store, session } from './storage.js';
 import { setAnisotropy } from './textures.js';
 import { Q, QUALITY, QUALITY_LIST, setQuality } from './quality.js';
 import { sfx, unlockAudio } from './audio.js';
 
 const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const canvas = $('game');
 
 // ------------------------------------------------------------------ Grafik
@@ -148,61 +153,117 @@ function loadMap(id) {
 loadMap(MAPS[0].id);
 
 // ------------------------------------------------------------------ Netzwerk
-const socket = io({ transports: ['websocket', 'polling'] });
+// mode 'online' = eigener Server (mit Freunden), 'offline' = alles im Browser gegen COM
+let socket = null;
+S.mode = '';
+S.char = Math.max(0, Math.min(CHARACTERS.length - 1, Number(store.get('tj-char')) || 0));
 
-$('nameInput').value = localStorage.getItem('tj-name') || '';
-function join() {
-  unlockAudio();
+$('nameInput').value = store.get('tj-name') || '';
+function myName() {
   const name = $('nameInput').value.trim();
-  localStorage.setItem('tj-name', name);
-  socket.emit('join', { name });
+  store.set('tj-name', name);
+  return name || (S.mode === 'offline' ? 'Spieler' : '');
 }
-$('joinBtn').onclick = join;
-$('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
-socket.on('connect_error', () => { $('menuError').textContent = 'Keine Verbindung zum Server …'; });
-socket.on('connect', () => {
-  $('menuError').textContent = '';
-  if (sessionStorage.getItem('tj-autojoin')) { sessionStorage.removeItem('tj-autojoin'); join(); }
-});
-socket.on('disconnect', () => {
-  if (S.joined) { showMsg('Verbindung verloren – lade neu …', true, 5000); setTimeout(() => location.reload(), 2500); }
-});
-socket.on('full', () => { $('menuError').textContent = `Das Spiel ist voll (max. ${CONFIG.maxPlayers} Spieler).`; });
-socket.on('welcome', d => { S.id = d.id; S.joined = true; });
 
-socket.on('lobby', l => {
-  S.lobby = l;
-  if (l.phase === 'lobby' && (S.screen === 'menu' || S.screen === 'lobby') && S.joined) showLobby();
-  renderLobby();
-});
-socket.on('toLobby', () => { resetToLobby(); });
-socket.on('roundStart', startLocalRound);
-socket.on('snap', onSnap);
-socket.on('msg', d => showMsg(d.text, d.big));
-socket.on('hit', d => { hitmarker(d.kill); sfx.hit(); });
-socket.on('hurt', () => { flashEl('hurt', 180); sfx.hurt(); });
-socket.on('refilled', () => { sfx.refill(); showMsg('Munition aufgefüllt'); });
-socket.on('gotItem', d => { sfx.item(); showMsg(`Neues Item: ${ITEMS[d.item].icon} ${ITEMS[d.item].name}`); });
-socket.on('itemUsed', d => { sfx.use(); if (d.item !== 'swap') showMsg(`${ITEMS[d.item].icon} ${ITEMS[d.item].name} aktiv!`); });
-socket.on('tp', d => {
-  S.me.pos = [...d.p]; S.me.vel = [0, 0, 0]; S.tp = d.tp;
-  flashEl('flash', 120); sfx.tp(); showMsg(d.text);
-});
-socket.on('killed', d => {
-  addFeed(d.kn ? `🎯 ${esc(d.kn)} hat ${esc(d.vn)} gefunden` : `💀 ${esc(d.vn)} ist raus`);
-  if (d.k === S.id) { sfx.kill(); }
-  if (d.v === S.id) die();
-});
-socket.on('left', d => addFeed(`🚪 ${esc(d.name)} hat das Spiel verlassen`));
-socket.on('shot', d => {
-  const o = new THREE.Vector3(...d.o); o.y -= 0.25;
-  addTracer(o, new THREE.Vector3(...d.e));
-  const dist = camera.position.distanceTo(o);
-  sfx.shot(Math.max(0.08, 1 - dist / 50));
-});
-socket.on('roundEnd', showEnd);
+function startMode(mode) {
+  unlockAudio();
+  if (socket) leaveGame(false);
+  S.mode = mode;
+  $('menuError').textContent = mode === 'online' ? 'Verbinde …' : '';
+  if (mode === 'online') {
+    socket = onlineSocket();
+    socket.on('connect_error', () => { $('menuError').textContent = 'Keine Verbindung zum Server …'; });
+    socket.on('disconnect', () => {
+      if (S.joined && S.mode === 'online') { showMsg('Verbindung verloren – lade neu …', true, 5000); setTimeout(() => location.reload(), 2500); }
+    });
+  } else {
+    const bots = Number(store.get('tj-bots') ?? 5);
+    socket = new LocalSocket({ bots: Number.isFinite(bots) ? bots : 5, difficulty: store.get('tj-diff') || 'normal' });
+  }
+  for (const [ev, fn] of Object.entries(handlers)) socket.on(ev, fn);
+}
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function leaveGame(toMenu = true) {
+  const s = socket;
+  socket = null;
+  S.joined = false; S.id = null; S.lobby = null;
+  if (s) s.disconnect();
+  clearOthers(); setSelf(null); gun.visible = false;
+  S.team = 'spec'; S.alive = false; S.prop = null; S.items = []; S.effects = {};
+  if (toMenu) { $('menuError').textContent = ''; setScreen('menu'); }
+}
+const send = (ev, d) => socket?.emit(ev, d);
+
+$('onlineBtn').onclick = () => startMode('online');
+$('offlineBtn').onclick = () => startMode('offline');
+$('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') startMode(ONLINE_AVAILABLE ? 'online' : 'offline'); });
+$('leaveBtn').onclick = () => leaveGame(true);
+if (!ONLINE_AVAILABLE) {
+  $('onlineBtn').classList.add('hidden');
+  $('onlineNote').classList.remove('hidden');
+}
+
+const handlers = {
+  connect: () => {
+    $('menuError').textContent = '';
+    socket.emit('join', { name: myName(), char: S.char });
+  },
+  full: () => { $('menuError').textContent = `Das Spiel ist voll (max. ${CONFIG.maxPlayers} Spieler).`; },
+  welcome: d => { S.id = d.id; S.joined = true; },
+  lobby: l => {
+    S.lobby = l;
+    if (l.phase === 'lobby' && (S.screen === 'menu' || S.screen === 'lobby') && S.joined) showLobby();
+    renderLobby();
+  },
+  toLobby: () => { resetToLobby(); },
+  roundStart: d => startLocalRound(d),
+  snap: d => onSnap(d),
+  msg: d => showMsg(d.text, d.big),
+  hit: d => { hitmarker(d.kill); sfx.hit(); },
+  hurt: () => { flashEl('hurt', 180); sfx.hurt(); },
+  refilled: () => { sfx.refill(); showMsg('Munition aufgefüllt'); },
+  gotItem: d => { sfx.item(); showMsg(`Neues Item: ${ITEMS[d.item].icon} ${ITEMS[d.item].name}`); },
+  itemUsed: d => { sfx.use(); if (d.item !== 'swap') showMsg(`${ITEMS[d.item].icon} ${ITEMS[d.item].name} aktiv!`); },
+  tp: d => {
+    S.me.pos = [...d.p]; S.me.vel = [0, 0, 0]; S.tp = d.tp;
+    flashEl('flash', 120); sfx.tp(); showMsg(d.text);
+  },
+  killed: d => {
+    addFeed(d.kn ? `🎯 ${esc(d.kn)} hat ${esc(d.vn)} gefunden` : `💀 ${esc(d.vn)} ist raus`);
+    if (d.k === S.id) { sfx.kill(); }
+    if (d.v === S.id) die();
+  },
+  left: d => addFeed(`🚪 ${esc(d.name)} hat das Spiel verlassen`),
+  shot: d => {
+    const o = new THREE.Vector3(...d.o); o.y -= 0.25;
+    addTracer(o, new THREE.Vector3(...d.e));
+    const dist = camera.position.distanceTo(o);
+    sfx.shot(Math.max(0.08, 1 - dist / 50));
+  },
+  roundEnd: d => showEnd(d),
+};
+
+// ------------------------------------------------------------------ Charakterwahl
+let thumbs = null;
+function charThumb(i) {
+  thumbs ||= characterThumbs();
+  return thumbs[i] || '';
+}
+function renderCharPicker(el) {
+  el.innerHTML = CHARACTERS.map((c, i) =>
+    `<button class="charBtn ${i === S.char ? 'sel' : ''}" data-i="${i}" title="${esc(c.name)}"><img alt="" src="${charThumb(i)}"><span>${esc(c.name)}</span></button>`).join('');
+  for (const b of el.querySelectorAll('.charBtn')) b.onclick = () => pickChar(Number(b.dataset.i));
+}
+function pickChar(i) {
+  S.char = i;
+  store.set('tj-char', i);
+  for (const el of document.querySelectorAll('.charPicker')) {
+    for (const b of el.querySelectorAll('.charBtn')) b.classList.toggle('sel', Number(b.dataset.i) === i);
+  }
+  if (S.joined) send('char', i);
+}
+for (const el of document.querySelectorAll('.charPicker')) renderCharPicker(el);
+
 
 // ------------------------------------------------------------------ Lobby / Bildschirme
 function setScreen(name) {
@@ -226,28 +287,40 @@ function renderLobby() {
   const isHost = l.hostId === S.id;
   $('playerCount').textContent = `(${l.players.length}/${l.maxPlayers})`;
   $('playerList').innerHTML = l.players.map(p =>
-    `<li class="${p.id === S.id ? 'me' : ''}"><span>${esc(p.name)}${p.id === S.id ? ' (du)' : ''}</span><span>${p.id === l.hostId ? '👑 Host' : ''}</span></li>`).join('');
+    `<li class="${p.id === S.id ? 'me' : ''}"><img class="av" alt="" src="${charThumb(p.char)}"><span class="nm">${esc(p.name)}${p.id === S.id ? ' (du)' : ''}</span><span>${p.bot ? '🤖 COM' : p.id === l.hostId ? '👑 Host' : ''}</span></li>`).join('');
+  $('botCount').textContent = l.bots;
+  $('botMinus').disabled = !isHost || l.bots <= 0;
+  $('botPlus').disabled = !isHost || l.players.length >= l.maxPlayers;
+  $('diffSel').disabled = !isHost;
+  if ($('diffSel').value !== l.difficulty) $('diffSel').value = l.difficulty;
+  $('lobbyTitle').textContent = S.mode === 'offline' ? 'Gegen COM' : 'Lobby';
   $('mapList').innerHTML = MAPS.map(m =>
     `<button class="mapBtn ${m.id === l.mapId ? 'sel' : ''}" data-id="${m.id}" ${isHost ? '' : 'disabled'}><b>${m.name}</b><span>${m.desc}</span></button>`).join('');
-  for (const b of document.querySelectorAll('.mapBtn')) b.onclick = () => socket.emit('map', b.dataset.id);
+  for (const b of document.querySelectorAll('.mapBtn')) b.onclick = () => send('map', b.dataset.id);
   $('startBtn').classList.toggle('hidden', !isHost);
   $('waitHost').classList.toggle('hidden', isHost);
   if (S.screen === 'lobby' || S.screen === 'menu') loadMap(l.mapId);
 }
-$('startBtn').onclick = () => { unlockAudio(); socket.emit('start'); };
+$('startBtn').onclick = () => { unlockAudio(); send('start'); };
+$('diffSel').innerHTML = Object.entries(DIFFICULTIES).map(([id, d]) => `<option value="${id}">${d.label}</option>`).join('');
+$('diffSel').onchange = () => { store.set('tj-diff', $('diffSel').value); send('difficulty', $('diffSel').value); };
+const setBots = n => { if (!S.lobby) return; n = Math.max(0, n); if (S.mode === 'offline') store.set('tj-bots', n); send('bots', n); };
+$('botMinus').onclick = () => setBots(S.lobby.bots - 1);
+$('botPlus').onclick = () => setBots(S.lobby.bots + 1);
 
 for (const sel of document.querySelectorAll('.qualitySel')) {
   sel.innerHTML = QUALITY_LIST.map(q => `<option value="${q.id}" ${q.id === QUALITY ? 'selected' : ''}>${q.label}</option>`).join('');
-  sel.onchange = () => setQuality(sel.value);
+  sel.onchange = () => setQuality(sel.value, S.joined ? S.mode : '');
 }
 
-fetch('/info').then(r => r.json()).then(info => {
+if (ONLINE_AVAILABLE) fetch('info').then(r => r.json()).then(info => {
   const urls = new Set([location.origin]);
   for (const ip of info.ips) urls.add(`http://${ip}:${info.port}`);
   $('joinInfo').innerHTML = 'Freunde verbinden sich über: ' + [...urls].map(u => `<code>${esc(u)}</code>`).join(' ');
 }).catch(() => {});
 
 function resetToLobby() {
+  if (!S.joined) return;
   clearOthers();
   setSelf(null);
   gun.visible = false;
@@ -304,7 +377,7 @@ function showEnd(d) {
   const win = d.winner === 'seeker' ? '🔫 Die Sucher gewinnen!' : '🎭 Die Verstecker gewinnen!';
   $('endTitle').textContent = win;
   const rows = d.players.sort((a, b) => (a.team > b.team ? 1 : -1) || b.kills - a.kills).map(p =>
-    `<tr class="${p.team} ${p.alive ? '' : 'dead'}"><td>${esc(p.name)}${p.id === S.id ? ' (du)' : ''}</td><td>${p.team === 'seeker' ? 'Sucher' : 'Verstecker'}</td>` +
+    `<tr class="${p.team} ${p.alive ? '' : 'dead'}"><td>${esc(p.name)}${p.id === S.id ? ' (du)' : ''}${p.bot ? ' 🤖' : ''}</td><td>${p.team === 'seeker' ? 'Sucher' : 'Verstecker'}</td>` +
     `<td>${p.team === 'seeker' ? p.kills : (p.alive ? 'überlebt ✔' : 'gefunden')}</td><td>${p.team === 'seeker' ? `${p.hits}/${p.shots}` : ''}</td></tr>`).join('');
   $('endBody').innerHTML = `<table><tr><th>Name</th><th>Team</th><th>Gefunden / Status</th><th>Treffer</th></tr>${rows}</table>`;
   setScreen('end');
@@ -355,7 +428,7 @@ function renderItems() {
 }
 function useItem(slot) {
   if (!S.alive || !S.items[slot]) return;
-  socket.emit('item', { slot });
+  send('item', { slot });
 }
 
 // ------------------------------------------------------------------ Maus fangen (PC)
@@ -371,14 +444,16 @@ document.addEventListener('pointerlockchange', updateClickOverlay);
 $('clickToPlay').addEventListener('click', () => { unlockAudio(); requestLock(); });
 
 // ------------------------------------------------------------------ Spieler-Modelle
-function appearanceKey(team, prop, disguised) {
-  if (team === 'seeker' || disguised) return 'seeker';
-  return prop ? 'prop:' + prop : 'hider';
+// Schlüssel fürs Aussehen: 'seeker:<char>', 'hider:<char>' oder 'prop:<typ>'
+function appearanceKey(team, prop, disguised, char, dchar) {
+  if (disguised) return 'seeker:' + (dchar ?? 0);
+  if (team === 'seeker') return 'seeker:' + (char ?? 0);
+  return prop ? 'prop:' + prop : 'hider:' + (char ?? 0);
 }
 function buildAppearance(key) {
-  if (key === 'seeker') return buildHuman('seeker');
-  if (key === 'hider') return buildHuman('hider');
-  return buildProp(key.slice(5), true);
+  const [kind, arg] = key.split(':');
+  if (kind === 'prop') return buildProp(arg, true);
+  return buildHuman(Number(arg) || 0, kind);
 }
 function disposeModel(m) {
   m.traverse(o => { if (o.isMesh) o.material.dispose(); });
@@ -425,7 +500,7 @@ function onSnap(s) {
 }
 
 function applySelf(p) {
-  S.hp = p.hp; S.srvAmmo = p.am; S.srvShotSeq = p.ss;
+  S.hp = p.hp; S.srvAmmo = p.am; S.srvShotSeq = p.ss; S.myDc = p.dc; S.char = p.c ?? S.char;
   if (p.it.join() !== S.items.join() && S.alive) { S.items = p.it.slice(); renderItems(); }
   const t = performance.now();
   S.effects = {};
@@ -443,7 +518,7 @@ function updateOthers(dt) {
     o.group.visible = visible;
     if (!visible) continue;
     const disguised = !!d.ef.disguise;
-    const key = appearanceKey(d.t, d.pr, disguised);
+    const key = appearanceKey(d.t, d.pr, disguised, d.c, d.dc);
     if (key !== o.key) {
       if (o.model) { o.group.remove(o.model); disposeModel(o.model); }
       o.model = buildAppearance(key);
@@ -529,7 +604,7 @@ function tryShoot(now) {
   S.lastShot = now;
   if (!unlimited) S.shotSeq++;
   const o = camera.position.clone(), d = forward().clone();
-  socket.emit('shoot', { o: o.toArray(), d: d.toArray() });
+  send('shoot', { o: o.toArray(), d: d.toArray() });
   // Lokaler Treffpunkt nur für die Optik
   let { t: best } = raycastWorld(S.world, o.toArray(), d.toArray());
   for (const ot of S.others.values()) {
@@ -588,7 +663,7 @@ function controlPlayer(dt, now) {
     if (input.act && S.transformTarget && now - S.lastTransform > CONFIG.transformCooldown * 1000) {
       S.prop = S.transformTarget;
       S.lastTransform = now;
-      socket.emit('transform', { type: S.prop });
+      send('transform', { type: S.prop });
       sfx.transform();
       showMsg(`Du bist jetzt: ${PROPS[S.prop].name}`);
     }
@@ -615,7 +690,7 @@ function controlPlayer(dt, now) {
     if (r.t < dist) dist = Math.max(0.3, r.t - 0.25);
     camera.position.set(pivot.x - dir[0] * dist, pivot.y - dir[1] * dist, pivot.z - dir[2] * dist);
     camera.rotation.set(S.pitch, S.yaw, 0);
-    setSelf(appearanceKey('hider', S.prop, active('disguise')));
+    setSelf(appearanceKey('hider', S.prop, active('disguise'), S.char, S.myDc));
     const m = S.self.model;
     m.position.set(S.me.pos[0], S.me.pos[1], S.me.pos[2]);
     m.rotation.y = S.self.key.startsWith('prop:') ? S.propYaw : S.yaw;
@@ -701,7 +776,7 @@ function frame() {
     else { spectate(dt); gun.visible = false; }
     if (S.alive && now - S.lastSend > 1000 / CONFIG.netRate && (S.phase === 'hide' || S.phase === 'seek')) {
       S.lastSend = now;
-      socket.emit('st', { p: S.me.pos, y: S.yaw, pi: S.pitch, py: S.propYaw, tp: S.tp });
+      send('st', { p: S.me.pos, y: S.yaw, pi: S.pitch, py: S.propYaw, tp: S.tp });
     }
     updateOthers(dt);
     updateHud(now);
@@ -727,6 +802,13 @@ function frame() {
 initInput(canvas);
 setScreen('menu');
 frame();
+{
+  const auto = session.get('tj-autojoin');
+  session.remove('tj-autojoin');
+  if (auto === 'online' && ONLINE_AVAILABLE) startMode('online');
+  else if (auto === 'offline') startMode('offline');
+}
 
 // Für Tests im Browser
 window.__tj = S;
+S.net = () => socket;

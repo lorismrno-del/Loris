@@ -6,7 +6,8 @@
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build:offline": "node tools/build-offline.mjs"
   },
   "engines": {
     "node": ">=18"
@@ -15,5 +16,8 @@
     "express": "^4.22.3",
     "socket.io": "^4.8.4",
     "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2"
   }
 }

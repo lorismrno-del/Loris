@@ -54,7 +54,7 @@ function overlaps(x, y, z, r, h, b) {
   return x + r > b.min[0] && x - r < b.max[0] && y + h > b.min[1] && y < b.max[1] && z + r > b.min[2] && z - r < b.max[2];
 }
 
-function blockedAt(world, x, y, z, r, h) {
+export function blockedAt(world, x, y, z, r, h) {
   for (const b of world.boxes) if (overlaps(x, y, z, r, h, b)) return true;
   return false;
 }

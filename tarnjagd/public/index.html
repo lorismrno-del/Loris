@@ -7,14 +7,15 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#14161c">
   <title>Tarnjagd</title>
-  <link rel="stylesheet" href="/style.css">
+  <meta name="claude:search" content="Tarnjagd ist ein 3D-Versteckspiel im Browser (Prop Hunt): Verstecker verwandeln sich in Objekte wie Kisten oder Büsche, Sucher jagen sie mit Waffen. Man spielt gegen Computer-Gegner oder mit Freunden, wählt einen von 10 Charakteren und steuert per Tastatur oder Touch.">
+  <link rel="stylesheet" href="style.css">
   <script type="importmap">
     { "imports": {
-        "three": "/vendor/three/build/three.module.js",
-        "three/addons/": "/vendor/three/examples/jsm/"
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
     } }
   </script>
-  <script src="/socket.io/socket.io.js"></script>
+  <script src="socket.io/socket.io.js"></script>
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -25,7 +26,13 @@
       <h1>TARNJAGD</h1>
       <p class="sub">Verwandeln. Verstecken. Finden.</p>
       <input id="nameInput" maxlength="16" placeholder="Dein Name" autocomplete="off">
-      <button id="joinBtn" class="big">Beitreten</button>
+      <h3 class="pickTitle">Dein Charakter</h3>
+      <div class="charPicker"></div>
+      <div class="modeBtns">
+        <button id="onlineBtn" class="big">🌐 Online mit Freunden</button>
+        <button id="offlineBtn" class="big alt">🤖 Gegen COM spielen</button>
+      </div>
+      <p id="onlineNote" class="muted small hidden">Mit Freunden spielen geht über den Server auf deinem PC (siehe Anleitung). Hier spielst du gegen Computer-Gegner.</p>
       <p id="menuError" class="error"></p>
       <label class="qlabel">Grafik: <select class="qualitySel"></select></label>
     </div>
@@ -34,12 +41,19 @@
   <!-- Lobby -->
   <div id="lobby" class="screen hidden">
     <div class="panel wide">
-      <h2>Lobby <span id="playerCount" class="muted"></span></h2>
+      <h2><span id="lobbyTitle">Lobby</span> <span id="playerCount" class="muted"></span> <button id="leaveBtn" class="small ghost">← Menü</button></h2>
       <div class="cols">
         <div>
           <h3>Spieler</h3>
           <ul id="playerList"></ul>
           <p class="muted small">Teams werden zufällig verteilt: die Hälfte Sucher, die Hälfte Verstecker.</p>
+          <div class="botRow">
+            <span>🤖 COM-Gegner</span>
+            <button id="botMinus" class="small">−</button><b id="botCount">0</b><button id="botPlus" class="small">+</button>
+            <select id="diffSel"></select>
+          </div>
+          <h3>Charakter</h3>
+          <div class="charPicker small"></div>
         </div>
         <div>
           <h3>Map</h3>
@@ -108,6 +122,6 @@
     <button id="btnFull" class="tbtn small">⛶</button>
   </div>
 
-  <script type="module" src="/js/main.js"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>

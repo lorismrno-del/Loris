@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PROPS } from '/shared/props.js';
+import { PROPS } from '../shared/props.js';
+import { CHARACTERS } from '../shared/characters.js';
 import { Q } from './quality.js';
 import { KINDS, material, projectUV, grassBladeTexture } from './textures.js';
 
@@ -47,7 +48,7 @@ function rawGeometry(p) {
 
 const geoCache = new Map();
 export function partGeometry(p) {
-  const radius = (p.s === 'sph' || p.s === 'blob' || p.s === 'cap') ? p.r : '';
+  const radius = (p.s === 'sph' || p.s === 'blob' || p.s === 'cap' || p.s === 'cone') ? p.r : '';
   const key = [p.s, p.w, p.h, p.d, p.rt, p.rb, p.R, p.t, p.l, radius, p.rad, p.seed, p.amp, p.m].join('|');
   let g = geoCache.get(key);
   if (!g) {
@@ -80,56 +81,203 @@ export function buildProp(type, unique = false) {
 }
 
 // ---------------------------------------------------------------- Spielfiguren
-export function buildHuman(kind) {
-  const seeker = kind === 'seeker';
-  const col = {
-    skin: 0xd9a27e, shirt: seeker ? 0x3b4048 : 0x1f8a70, pants: seeker ? 0x2a2d33 : 0x34425c,
-    shoe: 0x1c1c1c, accent: seeker ? 0x9c2a1f : 0xf2c14e, hair: 0x3b2a1e,
-  };
+// charId: Index in CHARACTERS, gear: 'seeker' (Weste + Gewehr) | 'hider' (grünes Armband) | 'none'
+export function buildHuman(charId = 0, gear = 'none') {
+  const ch = CHARACTERS[charId] || CHARACTERS[0];
+  const robo = ch.top === 'robot';
+  const seeker = gear === 'seeker';
+  const skinM = robo ? 'metal' : 'plain';
+  const topM = robo ? 'metal' : 'fabric';
   const root = new THREE.Group();
   const add = (parent, p) => { const m = partMesh(p, true); parent.add(m); return m; };
+  const P = Math.PI;
+
+  // Beine
   const legs = [-1, 1].map(s => {
     const g = new THREE.Group(); g.position.set(0.1 * s, 0.9, 0); root.add(g);
-    add(g, { s: 'cap', r: 0.085, l: 0.62, x: 0, y: -0.42, z: 0, c: col.pants, m: 'fabric' });
-    add(g, { s: 'box', w: 0.13, h: 0.09, d: 0.27, x: 0, y: -0.855, z: -0.04, c: col.shoe, m: 'rubber', rad: 0.035 });
+    if (ch.bottom === 'shorts') {
+      add(g, { s: 'cap', r: 0.095, l: 0.2, x: 0, y: -0.17, z: 0, c: ch.bottomColor, m: 'fabric' });
+      add(g, { s: 'cap', r: 0.065, l: 0.46, x: 0, y: -0.5, z: 0, c: ch.skin, m: 'plain' });
+    } else if (ch.bottom === 'robot') {
+      add(g, { s: 'cyl', rt: 0.085, rb: 0.07, h: 0.4, x: 0, y: -0.22, z: 0, c: ch.bottomColor, m: 'metal' });
+      add(g, { s: 'sph', r: 0.075, x: 0, y: -0.45, z: 0, c: 0x30363c, m: 'metal' });
+      add(g, { s: 'cyl', rt: 0.07, rb: 0.06, h: 0.36, x: 0, y: -0.66, z: 0, c: ch.bottomColor, m: 'metal' });
+    } else {
+      add(g, { s: 'cap', r: 0.085, l: 0.62, x: 0, y: -0.42, z: 0, c: ch.bottomColor, m: 'fabric' });
+    }
+    add(g, { s: 'box', w: 0.13, h: 0.09, d: 0.27, x: 0, y: -0.855, z: -0.04, c: ch.shoes, m: 'rubber', rad: 0.035 });
     return g;
   });
-  add(root, { s: 'cap', r: 0.13, l: 0.16, x: 0, y: 0.94, z: 0, c: col.pants, m: 'fabric', rot: [0, 0, Math.PI / 2], sz: 0.8 });
-  add(root, { s: 'cap', r: 0.19, l: 0.3, x: 0, y: 1.2, z: 0, c: col.shirt, m: 'fabric', sz: 0.7 });
-  add(root, { s: 'cyl', rt: 0.05, rb: 0.06, h: 0.1, x: 0, y: 1.58, z: 0, c: col.skin, m: 'plain' });
-  add(root, { s: 'sph', r: 0.125, x: 0, y: 1.68, z: 0, c: col.skin, m: 'plain', sz: 1.05 });
-  add(root, { s: 'sph', r: 0.017, x: -0.045, y: 1.7, z: -0.122, c: 0x1a1a1a, m: 'glass' });
-  add(root, { s: 'sph', r: 0.017, x: 0.045, y: 1.7, z: -0.122, c: 0x1a1a1a, m: 'glass' });
-  if (seeker) {
-    add(root, { s: 'cyl', rt: 0.128, rb: 0.132, h: 0.08, x: 0, y: 1.78, z: 0.005, c: col.accent, m: 'fabric' });
-    add(root, { s: 'box', w: 0.2, h: 0.015, d: 0.13, x: 0, y: 1.75, z: -0.15, c: col.accent, m: 'fabric', rad: 0.006 });
-    add(root, { s: 'box', w: 0.42, h: 0.42, d: 0.3, x: 0, y: 1.22, z: 0, c: col.accent, m: 'fabric', rad: 0.06 });
-    add(root, { s: 'box', w: 0.12, h: 0.1, d: 0.05, x: -0.1, y: 1.12, z: -0.16, c: 0x5a1a14, m: 'fabric', rad: 0.02 });
-    add(root, { s: 'box', w: 0.12, h: 0.1, d: 0.05, x: 0.1, y: 1.12, z: -0.16, c: 0x5a1a14, m: 'fabric', rad: 0.02 });
+
+  // Hüfte + Oberkörper
+  add(root, { s: 'cap', r: 0.13, l: 0.16, x: 0, y: 0.94, z: 0, c: ch.bottomColor, m: robo ? 'metal' : 'fabric', rot: [0, 0, P / 2], sz: 0.8 });
+  if (robo) {
+    add(root, { s: 'box', w: 0.4, h: 0.46, d: 0.27, x: 0, y: 1.22, z: 0, c: ch.topColor, m: 'metal', rad: 0.05 });
+    add(root, { s: 'box', w: 0.18, h: 0.12, d: 0.02, x: 0, y: 1.27, z: -0.14, c: 0x1a2a33, m: 'glass', rad: 0.01 });
+    add(root, { s: 'sph', r: 0.018, x: -0.04, y: 1.27, z: -0.152, c: ch.hairColor, m: 'glass', e: 3 });
+    add(root, { s: 'sph', r: 0.018, x: 0.04, y: 1.27, z: -0.152, c: 0xffc040, m: 'glass', e: 3 });
   } else {
-    add(root, { s: 'box', w: 0.25, h: 0.07, d: 0.25, x: 0, y: 1.785, z: 0.01, c: col.hair, m: 'fabric', rad: 0.035 });
-    add(root, { s: 'box', w: 0.25, h: 0.16, d: 0.07, x: 0, y: 1.7, z: 0.1, c: col.hair, m: 'fabric', rad: 0.03 });
-    add(root, { s: 'box', w: 0.22, h: 0.12, d: 0.02, x: 0, y: 1.08, z: -0.135, c: 0x187a62, m: 'fabric', rad: 0.008 });
-    add(root, { s: 'cyl', rt: 0.006, rb: 0.006, h: 0.14, x: -0.04, y: 1.38, z: -0.14, c: col.accent, m: 'plain' });
-    add(root, { s: 'cyl', rt: 0.006, rb: 0.006, h: 0.14, x: 0.04, y: 1.38, z: -0.14, c: col.accent, m: 'plain' });
+    add(root, { s: 'cap', r: 0.19, l: 0.3, x: 0, y: 1.2, z: 0, c: ch.topColor, m: 'fabric', sz: 0.7 });
   }
+  const dark = new THREE.Color(ch.topColor).multiplyScalar(0.6).getHex();
+  if (ch.top === 'hoodie') {
+    add(root, { s: 'torus', R: 0.11, t: 0.045, x: 0, y: 1.47, z: 0.07, c: ch.topColor, m: 'fabric', r: [P / 2 - 0.3, 0, 0] });
+    add(root, { s: 'box', w: 0.22, h: 0.1, d: 0.03, x: 0, y: 1.07, z: -0.125, c: dark, m: 'fabric', rad: 0.012 });
+    add(root, { s: 'cyl', rt: 0.006, rb: 0.006, h: 0.13, x: -0.04, y: 1.38, z: -0.138, c: 0xf2f2f2, m: 'plain' });
+    add(root, { s: 'cyl', rt: 0.006, rb: 0.006, h: 0.13, x: 0.04, y: 1.38, z: -0.138, c: 0xf2f2f2, m: 'plain' });
+  } else if (ch.top === 'jacket') {
+    add(root, { s: 'box', w: 0.012, h: 0.42, d: 0.02, x: 0, y: 1.2, z: -0.137, c: 0xc0c0c0, m: 'metal', rad: 0.004 });
+    add(root, { s: 'cyl', rt: 0.085, rb: 0.105, h: 0.07, x: 0, y: 1.49, z: 0, c: ch.topColor, m: 'fabric' });
+    add(root, { s: 'box', w: 0.38, h: 0.035, d: 0.27, x: 0, y: 1.0, z: 0, c: dark, m: 'fabric', rad: 0.015 });
+  } else if (ch.top === 'cardigan') {
+    add(root, { s: 'box', w: 0.1, h: 0.2, d: 0.02, x: 0, y: 1.36, z: -0.13, c: 0xe8e2d4, m: 'fabric', rad: 0.008 });
+    for (let i = 0; i < 4; i++) add(root, { s: 'sph', r: 0.012, x: 0, y: 1.25 - i * 0.08, z: -0.137, c: 0x3a2818, m: 'plastic' });
+  } else if (ch.top === 'tshirt') {
+    add(root, { s: 'torus', R: 0.06, t: 0.012, x: 0, y: 1.5, z: -0.03, c: dark, m: 'fabric', r: [P / 2 - 0.25, 0, 0] });
+  }
+
+  // Hals + Kopf
+  if (robo) {
+    add(root, { s: 'cyl', rt: 0.045, rb: 0.055, h: 0.1, x: 0, y: 1.5, z: 0, c: 0x30363c, m: 'metal' });
+    add(root, { s: 'box', w: 0.25, h: 0.24, d: 0.24, x: 0, y: 1.68, z: 0, c: ch.skin, m: 'metal', rad: 0.05 });
+    add(root, { s: 'box', w: 0.2, h: 0.07, d: 0.02, x: 0, y: 1.7, z: -0.122, c: 0x0a0f14, m: 'glass', rad: 0.015 });
+    add(root, { s: 'box', w: 0.16, h: 0.025, d: 0.01, x: 0, y: 1.7, z: -0.134, c: ch.hairColor, m: 'glass', e: 4, rad: 0.006 });
+    add(root, { s: 'cyl', rt: 0.006, rb: 0.006, h: 0.14, x: 0.07, y: 1.86, z: 0, c: 0x30363c, m: 'metal' });
+    add(root, { s: 'sph', r: 0.022, x: 0.07, y: 1.94, z: 0, c: ch.hairColor, m: 'glass', e: 4 });
+    add(root, { s: 'cyl', rt: 0.03, rb: 0.03, h: 0.03, x: -0.135, y: 1.68, z: 0, c: 0x30363c, m: 'metal', r: [0, 0, P / 2] });
+    add(root, { s: 'cyl', rt: 0.03, rb: 0.03, h: 0.03, x: 0.135, y: 1.68, z: 0, c: 0x30363c, m: 'metal', r: [0, 0, P / 2] });
+  } else {
+    add(root, { s: 'cyl', rt: 0.05, rb: 0.06, h: 0.1, x: 0, y: 1.55, z: 0, c: ch.skin, m: 'plain' });
+    add(root, { s: 'sph', r: 0.125, x: 0, y: 1.68, z: 0, c: ch.skin, m: 'plain', sz: 1.05 });
+    add(root, { s: 'sph', r: 0.03, x: 0, y: 1.665, z: -0.128, c: ch.skin, m: 'plain', sy: 1.2 }); // Nase
+    add(root, { s: 'sph', r: 0.025, x: -0.125, y: 1.68, z: 0, c: ch.skin, m: 'plain', sx: 0.6 });
+    add(root, { s: 'sph', r: 0.025, x: 0.125, y: 1.68, z: 0, c: ch.skin, m: 'plain', sx: 0.6 });
+    if (!ch.extra.includes('sunglasses')) {
+      add(root, { s: 'sph', r: 0.017, x: -0.045, y: 1.7, z: -0.12, c: 0x1a1a1a, m: 'glass' });
+      add(root, { s: 'sph', r: 0.017, x: 0.045, y: 1.7, z: -0.12, c: 0x1a1a1a, m: 'glass' });
+    }
+    add(root, { s: 'box', w: 0.05, h: 0.008, d: 0.01, x: 0, y: 1.615, z: -0.121, c: 0x8a4a3a, m: 'plain', rad: 0.003 });
+  }
+
+  // Haare / Kopfbedeckung (seeker-Mütze ersetzt nichts, Haare bleiben sichtbar)
+  const hc = ch.hairColor, hm = 'fabric';
+  switch (ch.hair) {
+    case 'short':
+      add(root, { s: 'sph', r: 0.133, x: 0, y: 1.705, z: 0.012, c: hc, m: hm, sy: 0.8 });
+      break;
+    case 'long':
+      add(root, { s: 'sph', r: 0.136, x: 0, y: 1.71, z: 0.01, c: hc, m: hm, sy: 0.85 });
+      add(root, { s: 'box', w: 0.27, h: 0.36, d: 0.1, x: 0, y: 1.56, z: 0.085, c: hc, m: hm, rad: 0.045 });
+      add(root, { s: 'box', w: 0.05, h: 0.26, d: 0.12, x: -0.12, y: 1.6, z: 0.0, c: hc, m: hm, rad: 0.02 });
+      add(root, { s: 'box', w: 0.05, h: 0.26, d: 0.12, x: 0.12, y: 1.6, z: 0.0, c: hc, m: hm, rad: 0.02 });
+      break;
+    case 'bob':
+      add(root, { s: 'sph', r: 0.145, x: 0, y: 1.69, z: 0.012, c: hc, m: hm, sy: 0.9 });
+      break;
+    case 'bun':
+      add(root, { s: 'sph', r: 0.133, x: 0, y: 1.71, z: 0.012, c: hc, m: hm, sy: 0.82 });
+      add(root, { s: 'sph', r: 0.065, x: 0, y: 1.84, z: 0.05, c: hc, m: hm });
+      break;
+    case 'afro':
+      add(root, { s: 'blob', r: 0.19, x: 0, y: 1.76, z: 0.03, c: hc, m: hm, seed: 3, amp: 0.08, sy: 0.85 });
+      break;
+    case 'beanie':
+      add(root, { s: 'sph', r: 0.138, x: 0, y: 1.72, z: 0.005, c: hc, m: 'fabric', sy: 0.95 });
+      add(root, { s: 'cyl', rt: 0.137, rb: 0.137, h: 0.05, x: 0, y: 1.72, z: 0.005, c: new THREE.Color(hc).multiplyScalar(0.75).getHex(), m: 'fabric' });
+      add(root, { s: 'sph', r: 0.04, x: 0, y: 1.86, z: 0.005, c: hc, m: 'fabric' });
+      break;
+    case 'cap':
+      add(root, { s: 'sph', r: 0.135, x: 0, y: 1.72, z: 0.005, c: hc, m: 'fabric', sy: 0.75 });
+      add(root, { s: 'box', w: 0.2, h: 0.015, d: 0.13, x: 0, y: 1.72, z: -0.15, c: hc, m: 'fabric', rad: 0.006 });
+      break;
+    case 'spiky':
+      add(root, { s: 'sph', r: 0.13, x: 0, y: 1.71, z: 0.012, c: hc, m: hm, sy: 0.8 });
+      for (let i = 0; i < 6; i++) add(root, { s: 'cone', r: 0.04, h: 0.1, x: -0.08 + i * 0.032, y: 1.8, z: 0.02 - (i % 2) * 0.04, c: hc, m: hm });
+      break;
+  }
+
+  // Extras
+  if (ch.extra.includes('glasses')) {
+    for (const s of [-1, 1]) add(root, { s: 'torus', R: 0.028, t: 0.005, x: 0.045 * s, y: 1.7, z: -0.125, c: 0x222222, m: 'metal' });
+    add(root, { s: 'box', w: 0.03, h: 0.006, d: 0.006, x: 0, y: 1.705, z: -0.128, c: 0x222222, m: 'metal', rad: 0.002 });
+  }
+  if (ch.extra.includes('sunglasses')) {
+    add(root, { s: 'box', w: 0.21, h: 0.045, d: 0.02, x: 0, y: 1.7, z: -0.12, c: 0x0a0a0a, m: 'glass', rad: 0.015 });
+  }
+  if (ch.extra.includes('beard')) {
+    add(root, { s: 'sph', r: 0.105, x: 0, y: 1.6, z: -0.035, c: ch.hairColor || 0x2a1d14, m: 'fabric', sy: 0.75, sz: 0.9 });
+  }
+  if (ch.extra.includes('mustache')) {
+    add(root, { s: 'box', w: 0.08, h: 0.02, d: 0.02, x: 0, y: 1.635, z: -0.125, c: ch.hairColor, m: 'fabric', rad: 0.008 });
+  }
+
+  // Arme
+  const sleeve = ch.top === 'tshirt';
   const arms = [-1, 1].map(s => {
     const g = new THREE.Group(); g.position.set(0.255 * s, 1.47, 0); root.add(g);
-    add(g, { s: 'cap', r: 0.062, l: 0.44, x: 0, y: -0.28, z: 0, c: col.shirt, m: 'fabric' });
-    add(g, { s: 'sph', r: 0.06, x: 0, y: -0.58, z: 0, c: col.skin, m: 'plain' });
+    if (robo) {
+      add(g, { s: 'sph', r: 0.07, x: 0, y: 0, z: 0, c: 0x30363c, m: 'metal' });
+      add(g, { s: 'cyl', rt: 0.055, rb: 0.05, h: 0.5, x: 0, y: -0.3, z: 0, c: ch.topColor, m: 'metal' });
+      add(g, { s: 'box', w: 0.08, h: 0.1, d: 0.08, x: 0, y: -0.59, z: 0, c: 0x30363c, m: 'metal', rad: 0.02 });
+    } else if (sleeve) {
+      add(g, { s: 'cap', r: 0.07, l: 0.12, x: 0, y: -0.1, z: 0, c: ch.topColor, m: 'fabric' });
+      add(g, { s: 'cap', r: 0.05, l: 0.36, x: 0, y: -0.33, z: 0, c: ch.skin, m: 'plain' });
+      add(g, { s: 'sph', r: 0.058, x: 0, y: -0.58, z: 0, c: ch.skin, m: 'plain' });
+    } else {
+      add(g, { s: 'cap', r: 0.062, l: 0.44, x: 0, y: -0.28, z: 0, c: ch.topColor, m: topM });
+      add(g, { s: 'sph', r: 0.058, x: 0, y: -0.58, z: 0, c: ch.skin, m: skinM });
+    }
     return g;
   });
+
+  // Ausrüstung je Team
   if (seeker) {
+    add(root, { s: 'box', w: 0.43, h: 0.4, d: 0.31, x: 0, y: 1.21, z: 0, c: 0x9c2a1f, m: 'fabric', rad: 0.06 });
+    add(root, { s: 'box', w: 0.12, h: 0.1, d: 0.05, x: -0.1, y: 1.1, z: -0.165, c: 0x5a1a14, m: 'fabric', rad: 0.02 });
+    add(root, { s: 'box', w: 0.12, h: 0.1, d: 0.05, x: 0.1, y: 1.1, z: -0.165, c: 0x5a1a14, m: 'fabric', rad: 0.02 });
+    add(arms[0], { s: 'cyl', rt: 0.07, rb: 0.07, h: 0.07, x: 0, y: -0.15, z: 0, c: 0xd8342a, m: 'fabric' });
     arms[1].rotation.set(-1.15, 0, 0.12);
     arms[0].rotation.set(-1.25, 0, -0.55);
     const rifle = new THREE.Group(); rifle.position.set(0.08, 1.3, -0.42); root.add(rifle);
     add(rifle, { s: 'box', w: 0.06, h: 0.1, d: 0.5, x: 0, y: 0, z: 0, c: 0x2b2e33, m: 'metal', rad: 0.012 });
-    add(rifle, { s: 'cyl', rt: 0.014, rb: 0.014, h: 0.3, x: 0, y: 0.01, z: -0.38, c: 0x1a1a1a, m: 'metal', r: [Math.PI / 2, 0, 0] });
+    add(rifle, { s: 'cyl', rt: 0.014, rb: 0.014, h: 0.3, x: 0, y: 0.01, z: -0.38, c: 0x1a1a1a, m: 'metal', r: [P / 2, 0, 0] });
     add(rifle, { s: 'box', w: 0.04, h: 0.14, d: 0.07, x: 0, y: -0.1, z: -0.05, c: 0x222222, m: 'metal', rad: 0.01, r: [0.2, 0, 0] });
     add(rifle, { s: 'box', w: 0.05, h: 0.1, d: 0.2, x: 0, y: -0.02, z: 0.32, c: 0x2b2e33, m: 'plastic', rad: 0.015 });
+  } else if (gear === 'hider') {
+    add(arms[0], { s: 'cyl', rt: 0.07, rb: 0.07, h: 0.07, x: 0, y: -0.15, z: 0, c: 0x2ecc71, m: 'fabric' });
   }
   root.userData.anim = { legs, arms, seeker, phase: 0 };
   return root;
+}
+
+// Vorschaubilder für die Charakterauswahl (einmal gerendert, als Daten-URL)
+let thumbCache = null;
+export function characterThumbs(size = 160) {
+  if (thumbCache) return thumbCache;
+  thumbCache = [];
+  let r;
+  try {
+    r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  } catch { return thumbCache; }
+  r.setSize(size, size, false);
+  r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xe8f0ff, 0x4a4038, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.6); sun.position.set(-1.5, 3, -3); scene.add(sun);
+  const cam = new THREE.PerspectiveCamera(26, 1, 0.1, 20);
+  cam.position.set(-0.55, 1.45, -2.6); cam.lookAt(0, 1.18, 0);
+  for (let i = 0; i < CHARACTERS.length; i++) {
+    const m = buildHuman(i, 'none');
+    m.rotation.y = 0.15;
+    scene.add(m);
+    r.render(scene, cam);
+    thumbCache.push(r.domElement.toDataURL('image/png'));
+    scene.remove(m);
+    m.traverse(o => { if (o.isMesh) o.material.dispose(); });
+  }
+  r.dispose();
+  r.forceContextLoss?.();
+  return thumbCache;
 }
 
 // Laufanimation: speed in m/s
