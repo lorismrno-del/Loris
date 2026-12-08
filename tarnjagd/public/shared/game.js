@@ -7,6 +7,9 @@ import { buildWorld, raycastWorld, rayAABB, humanAABB, findFreeSpot } from './ph
 import { CHARACTERS, validChar } from './characters.js';
 import { Bot, DIFFICULTIES } from './bots.js';
 
+// 1 gegen 1: kürzere Runden, damit es schnell hin und her geht
+export const DUEL = { roundTime: 300, hideTime: 90, itemInterval: 75 };
+
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 const r2 = v => Math.round(v * 100) / 100;
 
@@ -23,6 +26,27 @@ export class GameRoom {
     this.difficulty = DIFFICULTIES[difficulty] ? difficulty : 'normal';
     this.botSeq = 0;
     this.wantBots = bots;
+    // Spielmodus: 'classic' (Teams, bis 10) oder 'duel' (1 gegen 1, Rollen wechseln jede Runde)
+    this.mode = 'classic';
+    this.savedBots = bots;
+    this.duelScore = {};
+    this.duelLastSeeker = null;
+    this.R = this.rules();
+  }
+
+  rules() {
+    if (this.mode === 'duel') return { roundTime: DUEL.roundTime, hideTime: DUEL.hideTime, itemInterval: DUEL.itemInterval };
+    return { roundTime: CONFIG.roundTime, hideTime: CONFIG.hideTime, itemInterval: CONFIG.itemInterval };
+  }
+
+  setMode(mode) {
+    if (mode === this.mode || (mode !== 'classic' && mode !== 'duel') || this.phase !== 'lobby') return;
+    if (mode === 'duel') { this.savedBots = this.wantBots; this.setBotCount(0); }
+    this.mode = mode;
+    if (mode === 'classic') this.setBotCount(this.savedBots);
+    this.duelScore = {};
+    this.duelLastSeeker = null;
+    this.R = this.rules();
   }
 
   now() { return Date.now(); }
@@ -60,6 +84,9 @@ export class GameRoom {
     this.players.set(id, p);
     if (this.inRound() || this.phase === 'end') p.team = 'spec';
     return true;
+  }
+  removeBots() {
+    for (const b of this.bots()) { this.players.delete(b.id); delete this.duelScore[b.id]; }
   }
   setBotCount(n) {
     n = Math.max(0, Math.min(CONFIG.maxPlayers - this.humans().length, Math.floor(n) || 0));
@@ -100,6 +127,7 @@ export class GameRoom {
     this.players.delete(id);
     this.log(`- ${p.name}`);
     if (this.hostId === id) this.hostId = this.humans()[0]?.id || null;
+    delete this.duelScore[id];
     this.broadcast('left', { id: p.id, name: p.name });
     if (this.humans().length === 0) {
       for (const b of this.bots()) this.players.delete(b.id);
@@ -112,7 +140,8 @@ export class GameRoom {
   lobbyState() {
     return {
       phase: this.phase, mapId: this.mapId, hostId: this.hostId, maxPlayers: CONFIG.maxPlayers,
-      bots: this.wantBots, difficulty: this.difficulty,
+      bots: this.wantBots, difficulty: this.difficulty, mode: this.mode, score: this.duelScore,
+      rules: this.R,
       players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, char: p.char, bot: !!p.bot })),
     };
   }
@@ -130,7 +159,10 @@ export class GameRoom {
         if (isHost && this.phase === 'lobby') this.startRound();
         break;
       case 'bots':
-        if (isHost) { this.setBotCount(Number(d)); this.broadcastLobby(); }
+        if (isHost && this.mode === 'classic') { this.setBotCount(Number(d)); this.broadcastLobby(); }
+        break;
+      case 'mode':
+        if (isHost) { this.setMode(d); this.broadcastLobby(); }
         break;
       case 'difficulty':
         if (isHost && DIFFICULTIES[d]) { this.difficulty = d; this.broadcastLobby(); }
@@ -170,11 +202,37 @@ export class GameRoom {
 
   // ------------------------------------------------------------ Runde
   startRound() {
-    const list = [...this.players.values()];
-    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
-    const nSeek = list.length === 1 ? 0 : Math.floor(list.length / 2);
+    this.R = this.rules();
+    let list, nSeek, specs = [];
+    if (this.mode === 'duel') {
+      // zwei Spieler: zuerst Menschen (in Beitritts-Reihenfolge), sonst ein COM-Gegner
+      if (this.humans().length >= 2) this.removeBots();
+      else if (this.bots().length === 0) this.addBot();
+      const all = [...this.humans(), ...this.bots()];
+      const duo = all.slice(0, 2);
+      specs = all.slice(2);
+      if (duo.length === 2) {
+        // Rollen wechseln jede Runde; die erste Runde wird ausgelost
+        let seeker;
+        if (this.duelLastSeeker && duo.some(p => p.id === this.duelLastSeeker)) seeker = duo.find(p => p.id !== this.duelLastSeeker);
+        else seeker = duo[Math.floor(Math.random() * 2)];
+        list = [seeker, duo.find(p => p !== seeker)];
+        this.duelLastSeeker = seeker.id;
+        for (const p of duo) this.duelScore[p.id] ||= 0;
+      } else list = duo;
+      nSeek = list.length === 2 ? 1 : 0;
+    } else {
+      list = [...this.players.values()];
+      for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+      nSeek = list.length === 1 ? 0 : Math.floor(list.length / 2);
+    }
     const map = this.map, w = this.world;
     this.round++;
+    for (const p of specs) {
+      Object.assign(p, { team: 'spec', alive: false, items: [], effects: {}, prop: null });
+      p.tpSeq++;
+      p.pos = [map.hiderSpawn.x, 4, map.hiderSpawn.z];
+    }
     list.forEach((p, i) => {
       const seeker = i < nSeek;
       Object.assign(p, {
@@ -192,8 +250,9 @@ export class GameRoom {
     });
     this.phase = 'hide';
     this.roundStart = this.now();
-    this.nextItemAt = CONFIG.itemInterval * this.scale;
+    this.nextItemAt = this.R.itemInterval * this.scale;
     for (const p of list) { this.sendRoundStart(p); p.bot?.reset(); }
+    for (const p of specs) this.sendRoundStart(p);
     this.broadcastLobby();
     this.log(`Runde ${this.round} auf ${map.name}: ${nSeek} Sucher, ${list.length - nSeek} Verstecker`);
   }
@@ -201,7 +260,7 @@ export class GameRoom {
   sendRoundStart(p) {
     this.send(p, 'roundStart', {
       mapId: this.mapId, team: p.team, pos: p.pos.slice(), yaw: p.yaw, tp: p.tpSeq,
-      hideTime: CONFIG.hideTime * this.scale, roundTime: CONFIG.roundTime * this.scale,
+      hideTime: this.R.hideTime * this.scale, roundTime: this.R.roundTime * this.scale, mode: this.mode,
     });
   }
 
@@ -209,8 +268,13 @@ export class GameRoom {
     if (!this.inRound()) return;
     this.phase = 'end';
     this.endAt = this.now() + CONFIG.endTime * 1000;
+    if (this.mode === 'duel') {
+      for (const p of this.players.values()) if (p.team === winner && p.id in this.duelScore) this.duelScore[p.id]++;
+    }
     this.broadcast('roundEnd', {
-      winner,
+      winner, mode: this.mode,
+      score: this.mode === 'duel' ? Object.entries(this.duelScore).filter(([id]) => this.players.has(id))
+        .map(([id, n]) => ({ id, name: this.players.get(id).name, wins: n })) : null,
       players: [...this.players.values()].filter(p => p.team !== 'spec').map(p => ({
         id: p.id, name: p.name, team: p.team, alive: p.alive, bot: !!p.bot, ...p.stats,
       })),
@@ -331,9 +395,9 @@ export class GameRoom {
     const t = this.now(), el = this.elapsed(), S = this.scale;
     return {
       ph: this.phase,
-      tl: Math.max(0, CONFIG.roundTime * S - el),
-      hl: Math.max(0, CONFIG.hideTime * S - el),
-      ni: this.nextItemAt < CONFIG.roundTime * S ? Math.max(0, this.nextItemAt - el) : -1,
+      tl: Math.max(0, this.R.roundTime * S - el),
+      hl: Math.max(0, this.R.hideTime * S - el),
+      ni: this.nextItemAt < this.R.roundTime * S ? Math.max(0, this.nextItemAt - el) : -1,
       ps: [...this.players.values()].map(p => {
         const ef = {};
         for (const [k, v] of Object.entries(p.effects)) if (v > t) ef[k] = r2((v - t) / 1000);
@@ -349,20 +413,21 @@ export class GameRoom {
     const S = this.scale, dt = 1 / CONFIG.netRate;
     if (this.inRound()) {
       const el = this.elapsed();
-      if (this.phase === 'hide' && el >= CONFIG.hideTime * S) {
+      if (this.phase === 'hide' && el >= this.R.hideTime * S) {
         this.phase = 'seek';
         this.broadcast('msg', { text: 'Die Sucher sind los!', big: true });
       }
-      if (this.nextItemAt < CONFIG.roundTime * S && el >= this.nextItemAt) {
+      if (this.nextItemAt < this.R.roundTime * S && el >= this.nextItemAt) {
         this.giveItems();
-        this.nextItemAt += CONFIG.itemInterval * S;
+        this.nextItemAt += this.R.itemInterval * S;
       }
       for (const p of this.players.values()) if (p.bot && p.alive && this.inRound()) p.bot.update(dt);
-      if (this.inRound() && el >= CONFIG.roundTime * S) this.endRound('hider');
+      if (this.inRound() && el >= this.R.roundTime * S) this.endRound('hider');
     } else if (this.phase === 'end' && this.now() >= this.endAt) {
       this.phase = 'lobby';
       for (const p of this.players.values()) { p.team = 'spec'; p.alive = false; }
-      this.setBotCount(this.wantBots);
+      if (this.mode === 'classic') this.setBotCount(this.wantBots);
+      else if (this.humans().length >= 2) this.removeBots();
       this.broadcast('toLobby');
       this.broadcastLobby();
     }

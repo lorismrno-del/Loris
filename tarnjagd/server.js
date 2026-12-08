@@ -33,7 +33,7 @@ const room = new GameRoom({ scale: SCALE, log: m => console.log(m) });
 io.on('connection', socket => {
   const conn = { id: socket.id, emit: (ev, data) => socket.emit(ev, data) };
   socket.on('join', data => room.join(conn, data));
-  for (const ev of ['map', 'start', 'bots', 'difficulty', 'char', 'st', 'transform', 'shoot', 'item']) {
+  for (const ev of ['map', 'start', 'bots', 'mode', 'difficulty', 'char', 'st', 'transform', 'shoot', 'item']) {
     socket.on(ev, data => room.handle(socket.id, ev, data));
   }
   socket.on('disconnect', () => room.leave(socket.id));
@@ -44,6 +44,8 @@ setInterval(() => room.tick(), 1000 / CONFIG.netRate);
 server.listen(PORT, '0.0.0.0', () => {
   console.log('\n  TARNJAGD läuft!\n');
   console.log(`  Auf diesem PC:      http://localhost:${PORT}`);
-  for (const ip of lanIps()) console.log(`  Im gleichen WLAN:   http://${ip}:${PORT}`);
-  console.log('\n  Für Freunde über das Internet: siehe ANLEITUNG.md (Tailscale oder Cloudflare Tunnel)\n');
+  for (const ip of lanIps()) console.log(`  Im gleichen WLAN:   http://${ip}:${PORT}   <- diese Adresse am Laptop/Handy deines Mitspielers öffnen`);
+  console.log('\n  Windows fragt beim ersten Start nach der Firewall: "Private Netzwerke" erlauben, sonst klappt das WLAN-Spiel nicht.');
+  console.log('  Für Freunde über das Internet: siehe ANLEITUNG.md (Tailscale oder Cloudflare Tunnel)');
+  console.log('  Fenster offen lassen, solange ihr spielt. Beenden mit Strg+C.\n');
 });

@@ -20,6 +20,11 @@ Es gibt zwei Spielarten:
 
 ## 2. Spiel starten
 
+**Am einfachsten:** im Ordner `tarnjagd` doppelt auf **`Tarnjagd starten.bat`** klicken (Windows) bzw. **`Tarnjagd starten.command`** (Mac).
+Beim ersten Mal lädt das die nötigen Dateien, dann öffnet sich das Spiel im Browser. Das schwarze Fenster offen lassen, solange ihr spielt.
+
+Oder im Terminal:
+
 ```
 npm start
 ```
@@ -37,6 +42,22 @@ Dann siehst du:
 Im Menü wählst du deinen Namen und einen von **10 Charakteren**, dann „🌐 Online mit Freunden“.
 Der Erste, der beitritt, ist der **Host** 👑. Er wählt die Map, stellt die Zahl der **COM-Gegner** (− / +) und deren Stärke ein (Leicht, Normal, Schwer) und startet die Runde.
 Tritt ein Freund bei und das Spiel ist voll, macht automatisch ein Bot Platz.
+
+## Zu zweit im gleichen WLAN (z. B. mit deinem Bruder, auch 1 gegen 1)
+
+1. Auf **einem** Gerät das Spiel starten (Schritt 2). Das kann dein PC oder ein Laptop sein.
+2. **Windows-Firewall:** Beim ersten Start fragt Windows, ob Node.js ins Netzwerk darf. **„Private Netzwerke“ anhaken und „Zugriff zulassen“** klicken. Ohne das kann der andere nicht beitreten.
+   (Falls du es weggeklickt hast: Windows-Suche → „Firewall“ → „App durch die Firewall zulassen“ → bei „Node.js“ den Haken bei „Privat“ setzen.)
+3. Das Fenster zeigt eine Adresse wie `http://192.168.1.23:3000` („Im gleichen WLAN“). Die steht auch unten in der Lobby.
+   Diese Adresse öffnet dein Mitspieler am **Laptop oder Handy** im Browser (Chrome, Edge, Firefox oder Safari).
+4. Beide geben einen Namen ein, wählen einen Charakter und drücken **🌐 Online mit Freunden**.
+5. In der Lobby wählt der Host den Modus **⚔️ 1 gegen 1** und startet.
+
+**1 gegen 1:** Einer sucht, einer versteckt sich. Nach jeder Runde wird getauscht, und der Punktestand zählt mit.
+Eine Runde dauert 5 Minuten, davon 1:30 Verstecken, und alle 1:15 gibt es ein Item. Wer sonst noch beitritt, schaut zu.
+Bist du allein, spielst du im 1 gegen 1 gegen einen COM-Gegner.
+
+Beide Geräte müssen im **selben WLAN** sein. Gäste-WLANs blockieren oft die Verbindung zwischen Geräten. Dann ins normale WLAN wechseln.
 
 ## 3. Mit Freunden über das Internet spielen
 
@@ -68,13 +89,14 @@ Das erzeugt den Ordner `dist/` mit `index.html`, `style.css` und `game.js`. Dies
 
 | | |
 |---|---|
-| Runde | 8 Minuten |
-| Versteckzeit | 3 Minuten. In dieser Zeit sehen die Sucher nichts und warten im Spawn |
+| Modus | **👥 Teams** (2–10 Spieler, mit COM auffüllbar) oder **⚔️ 1 gegen 1** (siehe oben) |
+| Runde | 8 Minuten (1 gegen 1: 5 Minuten) |
+| Versteckzeit | 3 Minuten (1 gegen 1: 1:30). In dieser Zeit sehen die Sucher nichts und warten im Spawn |
 | Teams | zufällig, die Hälfte Sucher und die Hälfte Verstecker (bei 10 Spielern 5 gegen 5) |
 | Verstecker | 100 Leben, verwandeln sich in Objekte der Map |
 | Sucher | 56 Schuss, 3 Schaden pro Treffer. Nachladen nur im **gelben Kreis** am Spawn |
 | Sieg | Sucher: alle Verstecker gefunden. Verstecker: mindestens einer überlebt die 8 Minuten |
-| Items | alle 2:30 Minuten bekommt jeder ein zufälliges Item (max. 3 im Inventar) |
+| Items | alle 2:30 Minuten (1 gegen 1: alle 1:15) bekommt jeder ein zufälliges Item (max. 3 im Inventar) |
 
 **Sucher-Items**
 - ∞ **Unendliche Munition** – 20 Sekunden ohne Munitionsverbrauch
@@ -88,21 +110,26 @@ Das erzeugt den Ordner `dist/` mit `index.html`, `style.css` und `game.js`. Dies
 
 ## Steuerung
 
-**PC:** WASD laufen · Maus schauen · Linksklick schießen · Leertaste springen · **E** verwandeln (auf ein Objekt zielen) · **F** Drehung sperren · **1/2/3** oder **Q** Items · **Tab** Punktestand · **ESC** Maus freigeben
+**PC und Laptop:** WASD laufen · Maus schauen · Linksklick schießen · Leertaste springen · **E** verwandeln (auf ein Objekt zielen) · **F** Drehung sperren · **1/2/3** oder **Q** Items · **Tab** Punktestand · **ESC** Maus freigeben
 
-**Handy:** links ziehen = laufen · rechts wischen = schauen · 🔫 schießen (beim Halten auch zielen) · ⤒ springen · 🎭 verwandeln · 🔓 Drehung sperren · Item-Felder antippen · ⛶ Vollbild. Am besten im **Querformat** spielen.
+**Handy:** links ziehen = laufen · rechts wischen = schauen · 🔫 schießen (beim Halten auch zielen) · ⤒ springen · 🎭 verwandeln · 🔓 Drehung sperren · **gelber Item-Knopf** rechts setzt dein Item ein (hast du mehrere, wählst du es unten in der Leiste aus) · ☰ Punktestand · ⛶ Vollbild. Am besten im **Querformat** spielen.
 
 ## Grafik
 
-In der Lobby (und im Startbildschirm) kannst du die **Grafik-Stufe** wählen. Jeder Spieler stellt das für sein eigenes Gerät ein:
+In der Lobby (und im Startbildschirm) kannst du die **Grafik-Stufe** wählen. Jeder Spieler stellt das für sein eigenes Gerät ein.
+Standard ist **Auto**: Das Spiel erkennt die Grafikkarte und wählt die passende Stufe.
 
 | Stufe | Für | Was drin ist |
 |---|---|---|
-| **Hoch** | Gaming-PC (z. B. GTX 1080) | scharfe Schatten, Umgebungsschatten (AO), Leuchten, 16.000 Grasbüschel, Tiefen-Texturen |
-| **Mittel** | Laptop, starkes Handy | Schatten, 8.000 Grasbüschel, Tiefen-Texturen |
+| **Ultra** | Gaming-PC (z. B. GTX 1080) | sehr scharfe Schatten, Umgebungsschatten (AO), Leuchten, Kantenglättung, 16.000 Grasbüschel |
+| **Hoch** | guter Laptop | scharfe Schatten, Kantenglättung, 10.000 Grasbüschel, Tiefen-Texturen |
+| **Mittel** | einfacher Laptop, gutes Handy (iPhone, neuere Android) | Schatten, Tiefen-Texturen, 5.000 Grasbüschel |
 | **Niedrig** | ältere Handys | ohne Schatten und Effekte, weniger Gras |
 
-Standard: PC = Hoch, Handy = Niedrig. Unten links siehst du die FPS. Ruckelt es, stell eine Stufe runter.
+**Automatische Auflösung:** Fallen die FPS unter das Ziel der Stufe, rechnet das Spiel intern mit kleinerer Auflösung (bis 60 %) und geht wieder hoch, sobald es flüssig läuft.
+Unten links siehst du FPS, Stufe und gegebenenfalls die Auflösung. Ist es dir dann zu unscharf, stell eine Stufe runter.
+
+**Tipp für Laptops:** Netzteil anschließen und im Energiemodus „Höchstleistung“ wählen. Im Akku-Betrieb drosseln viele Laptops die Grafik stark.
 
 ## Spielregeln ändern
 

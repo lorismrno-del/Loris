@@ -131,7 +131,7 @@ export class Bot {
       this.walkT += dt;
       const r = this.walk(dt, this.state === 'flee' ? 1 : 0.85);
       p.propYaw = p.yaw;
-      const hideLeft = CONFIG.hideTime * room.scale - room.elapsed();
+      const hideLeft = room.R.hideTime * room.scale - room.elapsed();
       if (r === 'arrived') {
         if (!room.transform(p, this.plan.type)) { const t = this.nearestPropType(); if (t) room.transform(p, t); }
         p.propYaw = this.plan.yaw + (Math.random() < this.diff.smart ? 0 : rnd(-0.6, 0.6));

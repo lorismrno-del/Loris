@@ -28,8 +28,7 @@ function blobGeometry(r, seed = 1, amp = 0.16) {
   return g;
 }
 
-function rawGeometry(p) {
-  const R = Q.radial;
+function rawGeometry(p, R = Q.radial) {
   switch (p.s) {
     case 'box': {
       const rad = p.rad ?? Math.min(0.025, Math.min(p.w, p.h, p.d) * 0.2);
@@ -47,12 +46,12 @@ function rawGeometry(p) {
 }
 
 const geoCache = new Map();
-export function partGeometry(p) {
+export function partGeometry(p, radial = Q.radial) {
   const radius = (p.s === 'sph' || p.s === 'blob' || p.s === 'cap' || p.s === 'cone') ? p.r : '';
-  const key = [p.s, p.w, p.h, p.d, p.rt, p.rb, p.R, p.t, p.l, radius, p.rad, p.seed, p.amp, p.m].join('|');
+  const key = [p.s, p.w, p.h, p.d, p.rt, p.rb, p.R, p.t, p.l, radius, p.rad, p.seed, p.amp, p.m, radial].join('|');
   let g = geoCache.get(key);
   if (!g) {
-    g = rawGeometry(p);
+    g = rawGeometry(p, radial);
     projectUV(g, (KINDS[p.m] || KINDS.plain).tile);
     geoCache.set(key, g);
   }
@@ -67,16 +66,60 @@ export function partMatrix(p) {
   return new THREE.Matrix4().compose(_v.set(p.x, p.y, p.z), _q, _s.set(p.sx || 1, p.sy || 1, p.sz || 1));
 }
 
-function partMesh(p, unique) {
-  const mesh = new THREE.Mesh(partGeometry(p), material(p.m, p.c, { e: p.e, unique }));
+function partMesh(p, unique, radial) {
+  const mesh = new THREE.Mesh(partGeometry(p, radial), material(p.m, p.c, { e: p.e, unique }));
   mesh.applyMatrix4(partMatrix(p));
   mesh.castShadow = true; mesh.receiveShadow = true;
+  mesh.userData.part = { m: p.m, c: p.c, e: p.e || 0 };
   return mesh;
 }
+
+// Geometrien mit Eckpunkt-Farbe zusammenfügen (Farbe im linearen Farbraum)
+const _col = new THREE.Color();
+function withColor(geo, color, colored) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+  _col.set(colored ? 0xffffff : color);
+  const n = g.attributes.position.count, arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { arr[i * 3] = _col.r; arr[i * 3 + 1] = _col.g; arr[i * 3 + 2] = _col.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g;
+}
+
+// Alle Teile direkt in einer Gruppe pro Material-Art zu einem Mesh zusammenfassen:
+// aus ~60 Zeichenaufrufen pro Figur werden ein paar wenige.
+function mergeGroup(group, unique) {
+  const buckets = new Map();
+  for (const m of [...group.children]) {
+    if (!m.isMesh || !m.userData.part) continue;
+    const { m: kind, c, e } = m.userData.part;
+    const key = e ? `${kind}|${c}|${e}` : kind;
+    if (!buckets.has(key)) buckets.set(key, { kind, c, e, geos: [] });
+    m.updateMatrix();
+    const g = withColor(m.geometry, c, (KINDS[kind] || KINDS.plain).colored);
+    g.applyMatrix4(m.matrix);
+    buckets.get(key).geos.push(g);
+    group.remove(m);
+    if (unique) m.material.dispose();
+  }
+  for (const { kind, c, e, geos } of buckets.values()) {
+    const merged = mergeGeometries(geos, false);
+    geos.forEach(g => g.dispose());
+    const mesh = new THREE.Mesh(merged, e ? material(kind, c, { e, unique }) : material(kind, 0xffffff, { unique, vc: true }));
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.userData.merged = true;
+    group.add(mesh);
+  }
+}
+function disposeMerged(root) {
+  root.traverse(o => { if (o.isMesh && o.userData.merged) o.geometry.dispose(); });
+}
+export { disposeMerged };
 
 export function buildProp(type, unique = false) {
   const g = new THREE.Group();
   for (const p of PROPS[type].parts) g.add(partMesh(p, unique));
+  mergeGroup(g, unique);
   return g;
 }
 
@@ -89,7 +132,8 @@ export function buildHuman(charId = 0, gear = 'none') {
   const skinM = robo ? 'metal' : 'plain';
   const topM = robo ? 'metal' : 'fabric';
   const root = new THREE.Group();
-  const add = (parent, p) => { const m = partMesh(p, true); parent.add(m); return m; };
+  const HR = Math.min(Q.radial, 14); // Figuren sind klein: weniger Segmente reichen
+  const add = (parent, p) => { const m = partMesh(p, true, HR); parent.add(m); return m; };
   const P = Math.PI;
 
   // Beine
@@ -246,6 +290,7 @@ export function buildHuman(charId = 0, gear = 'none') {
   } else if (gear === 'hider') {
     add(arms[0], { s: 'cyl', rt: 0.07, rb: 0.07, h: 0.07, x: 0, y: -0.15, z: 0, c: 0x2ecc71, m: 'fabric' });
   }
+  for (const g of [root, ...legs, ...arms, ...root.children.filter(c => c.isGroup && !legs.includes(c) && !arms.includes(c))]) mergeGroup(g, true);
   root.userData.anim = { legs, arms, seeker, phase: 0 };
   return root;
 }
@@ -273,7 +318,7 @@ export function characterThumbs(size = 160) {
     r.render(scene, cam);
     thumbCache.push(r.domElement.toDataURL('image/png'));
     scene.remove(m);
-    m.traverse(o => { if (o.isMesh) o.material.dispose(); });
+    m.traverse(o => { if (o.isMesh) { o.material.dispose(); if (o.userData.merged) o.geometry.dispose(); } });
   }
   r.dispose();
   r.forceContextLoss?.();
@@ -357,16 +402,23 @@ export function buildMap(map, shadows) {
   ground.receiveShadow = true;
   root.add(ground);
 
+  // Statische Teile werden pro Material-Art UND pro Kachel (CHUNK m) zusammengefasst:
+  // wenige Zeichenaufrufe, und was nicht im Bild (oder Schatten) liegt, wird übersprungen.
+  const CHUNK = 22;
   const byKey = new Map();
   const push = (geo, kind, color, e = 0) => {
-    const key = `${kind}|${color}|${e}`;
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    const cx = Math.floor((bb.min.x + bb.max.x) / 2 / CHUNK), cz = Math.floor((bb.min.z + bb.max.z) / 2 / CHUNK);
+    const key = e ? `${kind}|${color}|${e}|${cx}|${cz}` : `${kind}|${cx}|${cz}`;
     if (!byKey.has(key)) byKey.set(key, { kind, color, e, geos: [] });
-    byKey.get(key).geos.push(geo);
+    byKey.get(key).geos.push(e ? geo : withColor(geo, color, (KINDS[kind] || KINDS.plain).colored));
+    if (!e) geo.dispose();
   };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
 
   for (const b of map.boxes) {
-    const geo = b.shape === 'cyl' ? new THREE.CylinderGeometry(b.w / 2, b.w / 2, b.h, 48) : new THREE.BoxGeometry(b.w, b.h, b.d);
+    const geo = b.shape === 'cyl' ? new THREE.CylinderGeometry(b.w / 2, b.w / 2, b.h, Math.max(16, Q.radial * 1.5)) : new THREE.BoxGeometry(b.w, b.h, b.d);
     geo.applyMatrix4(m4.compose(v.set(b.x, b.y + b.h / 2, b.z), q.identity(), one));
     projectUV(geo, (KINDS[b.m] || KINDS.plain).tile);
     push(geo, b.m, b.c);
@@ -380,9 +432,10 @@ export function buildMap(map, shadows) {
     }
   }
   for (const { kind, color, e, geos } of byKey.values()) {
-    const merged = mergeAll(geos);
+    const merged = e ? mergeAll(geos) : mergeGeometries(geos, false);
     geos.forEach(g => g.dispose());
-    const mesh = new THREE.Mesh(merged, material(kind, color, { e }));
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, e ? material(kind, color, { e }) : material(kind, 0xffffff, { vc: true }));
     mesh.castShadow = shadows && kind !== 'water';
     mesh.receiveShadow = true;
     root.add(mesh);

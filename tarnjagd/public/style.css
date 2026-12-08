@@ -104,9 +104,13 @@ tr.dead { opacity: .55; }
 #btnJump { right: 130px; bottom: 30px; }
 #btnAct { right: 30px; bottom: 30px; width: 74px; height: 74px; }
 #btnLock { right: 140px; bottom: 120px; }
-#btnScore { right: 12px; top: 64px; }
-#btnFull { right: 12px; top: 120px; }
-body.touch #killfeed { top: 180px; }
+#btnItem { right: 30px; bottom: 122px; background: rgba(255,183,3,.32); border-color: #ffd166; font-size: 32px; }
+#btnItem.seekerPos { right: 134px; bottom: 124px; }
+#btnItem .cnt { position: absolute; top: -4px; right: -4px; min-width: 22px; height: 22px; border-radius: 11px; background: #ffb703; color: #1a1a1a; font-size: 13px; font-weight: 800; line-height: 22px; }
+.slot.sel { border-color: #fff; box-shadow: 0 0 0 2px #ffb703; }
+#btnScore { right: 68px; top: 10px; }
+#btnFull { right: 12px; top: 10px; }
+body.touch #killfeed { top: 64px; right: 120px; }
 body.touch #bottom { bottom: 8px; }
 body.touch .slot { width: 52px; height: 52px; }
 body.touch #hpBar { width: 110px; }
@@ -141,3 +145,14 @@ button.ghost { background: transparent; border: 1px solid #3a4152; float: right;
 .botRow b { min-width: 18px; text-align: center; }
 @media (max-height: 520px) { .charPicker { grid-template-columns: repeat(10, minmax(0, 1fr)); max-width: 640px; } .charBtn span { display: none; } h1 { font-size: 28px; } .sub { margin: 0 0 6px; } }
 .screen, #hud, #touch { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+
+/* Modus-Wahl + 1-gegen-1-Stand */
+#modeList { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.modeBtn { text-align: left; display: flex; flex-direction: column; gap: 2px; background: #1c2029; border: 2px solid transparent; }
+.modeBtn span { font-size: 12px; color: #a9b0bf; }
+.modeBtn.sel { border-color: #ffb703; background: #2a2a22; }
+.modeBtn:disabled { opacity: 1; }
+.modeBtn:disabled:not(.sel) { opacity: 0.5; }
+#duelScore, #endScore { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0 10px; padding: 8px 12px; background: #1c2029; border-radius: 10px; font-size: 18px; }
+#duelScore b, #endScore b { font-size: 28px; color: #ffd166; }
+#duelScore i, #endScore i { font-style: normal; font-size: 24px; color: #6b7385; }

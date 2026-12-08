@@ -249,13 +249,14 @@ function normalFromHeight(h, size) {
 
 // ---------------------------------------------------------------- Materialien
 const matCache = new Map();
-export function material(kind = 'plain', color = 0xffffff, { e = 0, unique = false } = {}) {
-  const key = `${kind}|${color}|${e}`;
+// vc: Farbe kommt aus den Eckpunkten (viele Teile in einem Zeichenaufruf)
+export function material(kind = 'plain', color = 0xffffff, { e = 0, unique = false, vc = false } = {}) {
+  const key = `${kind}|${color}|${e}|${vc}`;
   if (!unique && matCache.has(key)) return matCache.get(key);
   const k = KINDS[kind] || KINDS.plain;
   const t = getTextures(kind in KINDS ? kind : 'plain');
   const m = new THREE.MeshStandardMaterial({
-    color: k.colored ? 0xffffff : color, map: t.map, roughness: k.rough, metalness: k.metal || 0,
+    color: k.colored || vc ? 0xffffff : color, map: t.map, roughness: k.rough, metalness: k.metal || 0, vertexColors: vc,
   });
   if (t.normal) { m.normalMap = t.normal; m.normalScale.set(k.nrm, k.nrm); }
   if (e) { m.emissive.set(color); m.emissiveIntensity = e; }

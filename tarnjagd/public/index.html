@@ -46,8 +46,9 @@
         <div>
           <h3>Spieler</h3>
           <ul id="playerList"></ul>
-          <p class="muted small">Teams werden zufällig verteilt: die Hälfte Sucher, die Hälfte Verstecker.</p>
-          <div class="botRow">
+          <div id="duelScore" class="hidden"></div>
+          <p id="teamInfo" class="muted small">Teams werden zufällig verteilt: die Hälfte Sucher, die Hälfte Verstecker.</p>
+          <div class="botRow" id="botRow">
             <span>🤖 COM-Gegner</span>
             <button id="botMinus" class="small">−</button><b id="botCount">0</b><button id="botPlus" class="small">+</button>
             <select id="diffSel"></select>
@@ -56,12 +57,17 @@
           <div class="charPicker small"></div>
         </div>
         <div>
+          <h3>Modus</h3>
+          <div id="modeList">
+            <button class="modeBtn" data-mode="classic"><b>👥 Teams</b><span>bis 10 Spieler, mit COM auffüllen</span></button>
+            <button class="modeBtn" data-mode="duel"><b>⚔️ 1 gegen 1</b><span>zu zweit, Rollen wechseln jede Runde</span></button>
+          </div>
           <h3>Map</h3>
           <div id="mapList"></div>
           <button id="startBtn" class="big">Runde starten</button>
           <p id="waitHost" class="muted small">Warte, bis der Host die Runde startet …</p>
           <label class="qlabel">Grafik: <select class="qualitySel"></select></label>
-          <p class="muted small">Hoch = Gaming-PC (z. B. GTX 1080) · Mittel = Laptop / gutes Handy · Niedrig = älteres Handy</p>
+          <p class="muted small">Auto = erkennt dein Gerät (empfohlen) · Ultra = Gaming-PC (z. B. GTX 1080) · Hoch = guter Laptop · Mittel = einfacher Laptop / gutes Handy · Niedrig = älteres Handy. Bei wenig FPS senkt das Spiel die Auflösung von selbst.</p>
         </div>
       </div>
       <details>
@@ -117,6 +123,7 @@
     <button id="btnFire" class="tbtn">🔫</button>
     <button id="btnJump" class="tbtn">⤒</button>
     <button id="btnAct" class="tbtn">🎭</button>
+    <button id="btnItem" class="tbtn hidden"></button>
     <button id="btnLock" class="tbtn small">🔓</button>
     <button id="btnScore" class="tbtn small">☰</button>
     <button id="btnFull" class="tbtn small">⛶</button>

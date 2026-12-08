@@ -27,7 +27,7 @@ const canvas = $('game');
 
 // ------------------------------------------------------------------ Grafik
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !Q.post, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr));
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.5;
 const SHADOWS = Q.shadow > 0;
@@ -57,6 +57,25 @@ scene.add(sky);
 const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT = null;
 const sunDir = new THREE.Vector3();
+let shadowHalf = 40;
+// Schattenbereich folgt der Kamera, in ganzen Schatten-Pixeln verschoben (kein Flimmern)
+const _lr = new THREE.Vector3(), _lu = new THREE.Vector3(), _ld = new THREE.Vector3(), _c = new THREE.Vector3(), _f = new THREE.Vector3();
+function followShadow() {
+  if (!SHADOWS) return;
+  camera.getWorldDirection(_f); _f.y = 0;
+  if (_f.lengthSq() < 1e-6) _f.set(0, 0, -1);
+  _f.normalize();
+  if (S.screen === 'game') { _c.copy(camera.position).addScaledVector(_f, shadowHalf * 0.45); _c.y = 0; }
+  else _c.set(0, 0, 0);
+  _ld.copy(sunDir).negate();
+  _lr.crossVectors(_ld, THREE.Object3D.DEFAULT_UP).normalize();
+  _lu.crossVectors(_lr, _ld);
+  const texel = (shadowHalf * 2) / Q.shadow;
+  const a = Math.round(_c.dot(_lr) / texel) * texel, b = Math.round(_c.dot(_lu) / texel) * texel, d = _c.dot(_ld);
+  _c.copy(_lr).multiplyScalar(a).addScaledVector(_lu, b).addScaledVector(_ld, d);
+  sun.target.position.copy(_c);
+  sun.position.copy(_c).addScaledVector(sunDir, 120);
+}
 function setupSky(map) {
   const { elev, azim } = map.sun;
   sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(azim));
@@ -72,12 +91,14 @@ function setupSky(map) {
   envRT = pmrem.fromScene(envScene, 0, 0.1, 3000);
   scene.environment = envRT.texture;
   scene.environmentIntensity = 0.6;
-  const h = map.half * 1.45 + 6;
+  // Schatten nur im Bereich um die Kamera (schärfer und schneller als die ganze Map)
+  const h = Math.min(Q.shadowBox || 40, map.half * 1.45 + 6);
   sun.position.copy(sunDir).multiplyScalar(120);
   sun.target.position.set(0, 0, 0);
   const sc = sun.shadow.camera;
   sc.left = -h; sc.right = h; sc.top = h; sc.bottom = -h; sc.near = 10; sc.far = 260;
   sc.updateProjectionMatrix();
+  shadowHalf = h;
   scene.fog = new THREE.Fog(map.fogColor, map.fog[0], map.fog[1]);
 }
 
@@ -105,6 +126,26 @@ if (Q.post) {
 const gun = buildGunView();
 gun.visible = false;
 camera.add(gun);
+
+// Auflösung passt sich automatisch an: fallen die FPS unter das Ziel, wird intern kleiner gerendert
+const basePR = Math.min(devicePixelRatio || 1, Q.pr);
+let dynScale = 1, dynFrames = 0, dynTime = performance.now();
+function updateDynamicResolution(now) {
+  dynFrames++;
+  const span = now - dynTime;
+  if (span < 1500) return;
+  const fps = dynFrames * 1000 / span;
+  dynFrames = 0; dynTime = now;
+  if (document.hidden) return;
+  let next = dynScale;
+  if (fps < Q.target * 0.88) next = Math.max(0.6, dynScale * (fps < Q.target * 0.6 ? 0.78 : 0.88));
+  else if (dynScale < 1 && (fps >= Math.min(57, Q.target * 1.2))) next = Math.min(1, dynScale * 1.07);
+  if (Math.abs(next - dynScale) > 0.01) {
+    dynScale = next;
+    renderer.setPixelRatio(basePR * dynScale);
+    resize();
+  }
+}
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
@@ -294,6 +335,21 @@ function renderLobby() {
   $('diffSel').disabled = !isHost;
   if ($('diffSel').value !== l.difficulty) $('diffSel').value = l.difficulty;
   $('lobbyTitle').textContent = S.mode === 'offline' ? 'Gegen COM' : 'Lobby';
+  const duel = l.mode === 'duel';
+  for (const b of document.querySelectorAll('.modeBtn')) {
+    b.classList.toggle('sel', b.dataset.mode === l.mode);
+    b.disabled = !isHost;
+  }
+  $('botRow').classList.toggle('hidden', duel);
+  const humans = l.players.filter(p => !p.bot);
+  $('teamInfo').textContent = duel
+    ? (humans.length >= 2
+      ? `1 gegen 1: ${humans[0].name} gegen ${humans[1].name}. Jede Runde wird getauscht, wer sucht. Runde ${fmt(l.rules.roundTime)} Min., Verstecken ${fmt(l.rules.hideTime)} Min.` + (humans.length > 2 ? ' Alle anderen schauen zu.' : '')
+      : `1 gegen 1: Warte auf einen zweiten Spieler, oder spiel gegen einen COM-Gegner. Runde ${fmt(l.rules.roundTime)} Min., Verstecken ${fmt(l.rules.hideTime)} Min.`)
+    : 'Teams werden zufällig verteilt: die Hälfte Sucher, die Hälfte Verstecker.';
+  const sc = Object.entries(l.score || {}).map(([id, n]) => ({ p: l.players.find(p => p.id === id), n })).filter(x => x.p);
+  $('duelScore').classList.toggle('hidden', !duel || sc.length < 2);
+  if (duel && sc.length >= 2) $('duelScore').innerHTML = sc.map(x => `<span>${esc(x.p.name)}</span><b>${x.n}</b>`).join('<i>:</i>');
   $('mapList').innerHTML = MAPS.map(m =>
     `<button class="mapBtn ${m.id === l.mapId ? 'sel' : ''}" data-id="${m.id}" ${isHost ? '' : 'disabled'}><b>${m.name}</b><span>${m.desc}</span></button>`).join('');
   for (const b of document.querySelectorAll('.mapBtn')) b.onclick = () => send('map', b.dataset.id);
@@ -302,6 +358,7 @@ function renderLobby() {
   if (S.screen === 'lobby' || S.screen === 'menu') loadMap(l.mapId);
 }
 $('startBtn').onclick = () => { unlockAudio(); send('start'); };
+for (const b of document.querySelectorAll('.modeBtn')) b.onclick = () => send('mode', b.dataset.mode);
 $('diffSel').innerHTML = Object.entries(DIFFICULTIES).map(([id, d]) => `<option value="${id}">${d.label}</option>`).join('');
 $('diffSel').onchange = () => { store.set('tj-diff', $('diffSel').value); send('difficulty', $('diffSel').value); };
 const setBots = n => { if (!S.lobby) return; n = Math.max(0, n); if (S.mode === 'offline') store.set('tj-bots', n); send('bots', n); };
@@ -347,7 +404,7 @@ function startLocalRound(d) {
   badge.textContent = S.team === 'seeker' ? '🔫 SUCHER' : S.team === 'hider' ? '🎭 VERSTECKER' : '👀 ZUSCHAUER';
   if (S.team === 'seeker') showMsg('Du bist SUCHER – warte im Spawn!', true, 3500);
   else if (S.team === 'hider') showMsg(isTouch ? 'Du bist VERSTECKER – ziel auf ein Objekt und drück 🎭' : 'Du bist VERSTECKER – ziel auf ein Objekt und drück E', true, 4000);
-  else showMsg('Runde läuft schon – du schaust zu', true, 3500);
+  else showMsg(d.mode === 'duel' ? '1 gegen 1 läuft – du schaust zu' : 'Runde läuft schon – du schaust zu', true, 3500);
   $('btnFire').classList.toggle('hidden', S.team !== 'seeker');
   $('btnAct').classList.toggle('hidden', S.team !== 'hider');
   $('btnLock').classList.toggle('hidden', S.team !== 'hider');
@@ -379,7 +436,9 @@ function showEnd(d) {
   const rows = d.players.sort((a, b) => (a.team > b.team ? 1 : -1) || b.kills - a.kills).map(p =>
     `<tr class="${p.team} ${p.alive ? '' : 'dead'}"><td>${esc(p.name)}${p.id === S.id ? ' (du)' : ''}${p.bot ? ' 🤖' : ''}</td><td>${p.team === 'seeker' ? 'Sucher' : 'Verstecker'}</td>` +
     `<td>${p.team === 'seeker' ? p.kills : (p.alive ? 'überlebt ✔' : 'gefunden')}</td><td>${p.team === 'seeker' ? `${p.hits}/${p.shots}` : ''}</td></tr>`).join('');
-  $('endBody').innerHTML = `<table><tr><th>Name</th><th>Team</th><th>Gefunden / Status</th><th>Treffer</th></tr>${rows}</table>`;
+  const duelLine = d.score && d.score.length >= 2
+    ? `<div id="endScore">${d.score.map(x => `<span>${esc(x.name)}</span><b>${x.wins}</b>`).join('<i>:</i>')}</div>` : '';
+  $('endBody').innerHTML = duelLine + `<table><tr><th>Name</th><th>Team</th><th>Gefunden / Status</th><th>Treffer</th></tr>${rows}</table>`;
   setScreen('end');
 }
 
@@ -410,26 +469,42 @@ function addFeed(html) {
   while (f.children.length > 5) f.lastChild.remove();
   setTimeout(() => d.remove(), 7000);
 }
+// Handy: Leiste unten wählt das Item aus, der eigene Item-Knopf rechts setzt es ein.
+// PC: Klick auf das Feld oder Taste 1/2/3 setzt es direkt ein.
+S.itemSel = 0;
 function renderItems() {
   const box = $('items');
   box.innerHTML = '';
+  if (S.itemSel >= S.items.length) S.itemSel = Math.max(0, S.items.length - 1);
+  renderItemButton();
   if (!S.alive) return;
   for (let i = 0; i < CONFIG.maxItems; i++) {
     const it = S.items[i];
     const el = document.createElement('div');
-    el.className = 'slot' + (it ? ' full' : '');
+    el.className = 'slot' + (it ? ' full' : '') + (isTouch && it && i === S.itemSel ? ' sel' : '');
     el.title = it ? `${ITEMS[it].name}: ${ITEMS[it].desc}` : '';
     el.innerHTML = `<span class="k">${i + 1}</span>${it ? ITEMS[it].icon : ''}`;
-    const use = e => { e.preventDefault(); e.stopPropagation(); useItem(i); };
-    el.addEventListener('touchstart', use, { passive: false });
-    el.addEventListener('mousedown', use);
+    if (isTouch) {
+      el.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); if (it) { S.itemSel = i; renderItems(); } }, { passive: false });
+    } else {
+      el.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); useItem(i); });
+    }
     box.appendChild(el);
   }
+}
+function renderItemButton() {
+  const b = $('btnItem');
+  const it = S.alive ? S.items[S.itemSel] : null;
+  b.classList.toggle('hidden', !it || S.screen !== 'game');
+  b.classList.toggle('seekerPos', S.team === 'seeker');
+  if (it) b.innerHTML = `${ITEMS[it].icon}${S.items.length > 1 ? `<span class="cnt">${S.items.length}</span>` : ''}`;
 }
 function useItem(slot) {
   if (!S.alive || !S.items[slot]) return;
   send('item', { slot });
 }
+$('btnItem').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); useItem(S.itemSel); }, { passive: false });
+$('btnItem').addEventListener('click', () => useItem(S.itemSel));
 
 // ------------------------------------------------------------------ Maus fangen (PC)
 function requestLock() {
@@ -456,7 +531,7 @@ function buildAppearance(key) {
   return buildHuman(Number(arg) || 0, kind);
 }
 function disposeModel(m) {
-  m.traverse(o => { if (o.isMesh) o.material.dispose(); });
+  m.traverse(o => { if (o.isMesh) { o.material.dispose(); if (o.userData.merged) o.geometry.dispose(); } });
 }
 function keyHeight(key) {
   return key.startsWith('prop:') ? PROPS[key.slice(5)].size[1] : HUMAN.height;
@@ -794,9 +869,11 @@ function frame() {
   updateTracers(dt);
   consumeInput();
   windUniform.value = now / 1000;
+  followShadow();
   if (composer) composer.render(); else renderer.render(scene, camera);
+  updateDynamicResolution(now);
   fpsFrames++;
-  if (now - fpsTime > 1000) { $('fps').textContent = `${Math.round(fpsFrames * 1000 / (now - fpsTime))} FPS · Grafik ${Q.label}`; fpsFrames = 0; fpsTime = now; }
+  if (now - fpsTime > 1000) { $('fps').textContent = `${Math.round(fpsFrames * 1000 / (now - fpsTime))} FPS · Grafik ${QUALITY === 'auto' ? 'Auto/' : ''}${Q.label}${dynScale < 0.99 ? ` · Auflösung ${Math.round(dynScale * 100)}%` : ''}`; fpsFrames = 0; fpsTime = now; }
 }
 
 initInput(canvas);
@@ -812,3 +889,4 @@ frame();
 // Für Tests im Browser
 window.__tj = S;
 S.net = () => socket;
+S.gl = renderer;
