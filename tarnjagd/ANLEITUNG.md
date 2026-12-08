@@ -77,6 +77,18 @@ Deine Freunde sind nicht in deinem WLAN? Dann brauchst du einen privaten Tunnel.
 
 **Handy:** links ziehen = laufen · rechts wischen = schauen · 🔫 schießen (beim Halten auch zielen) · ⤒ springen · 🎭 verwandeln · 🔓 Drehung sperren · Item-Felder antippen · ⛶ Vollbild. Am besten im **Querformat** spielen.
 
+## Grafik
+
+In der Lobby (und im Startbildschirm) kannst du die **Grafik-Stufe** wählen. Jeder Spieler stellt das für sein eigenes Gerät ein:
+
+| Stufe | Für | Was drin ist |
+|---|---|---|
+| **Hoch** | Gaming-PC (z. B. GTX 1080) | scharfe Schatten, Umgebungsschatten (AO), Leuchten, 16.000 Grasbüschel, Tiefen-Texturen |
+| **Mittel** | Laptop, starkes Handy | Schatten, 8.000 Grasbüschel, Tiefen-Texturen |
+| **Niedrig** | ältere Handys | ohne Schatten und Effekte, weniger Gras |
+
+Standard: PC = Hoch, Handy = Niedrig. Unten links siehst du die FPS. Ruckelt es, stell eine Stufe runter.
+
 ## Spielregeln ändern
 
 Alle Zahlen (Zeiten, Schaden, Munition, Item-Dauer …) stehen in `shared/config.js`.

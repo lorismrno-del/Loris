@@ -110,3 +110,8 @@ body.touch #killfeed { top: 180px; }
 body.touch #bottom { bottom: 8px; }
 body.touch .slot { width: 52px; height: 52px; }
 body.touch #hpBar { width: 110px; }
+
+.qlabel { display: block; margin-top: 10px; font-size: 14px; color: #a9b0bc; }
+select { font: inherit; padding: 6px 10px; border-radius: 8px; background: #0f1117; color: #fff; border: 1px solid #3a4152; margin-left: 6px; }
+#fps { position: absolute; left: 12px; bottom: 10px; font-size: 11px; color: rgba(255,255,255,.55); text-shadow: 0 1px 2px #000; }
+body.touch #fps { top: 52px; bottom: auto; }

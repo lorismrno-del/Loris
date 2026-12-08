@@ -27,6 +27,7 @@
       <input id="nameInput" maxlength="16" placeholder="Dein Name" autocomplete="off">
       <button id="joinBtn" class="big">Beitreten</button>
       <p id="menuError" class="error"></p>
+      <label class="qlabel">Grafik: <select class="qualitySel"></select></label>
     </div>
   </div>
 
@@ -45,6 +46,8 @@
           <div id="mapList"></div>
           <button id="startBtn" class="big">Runde starten</button>
           <p id="waitHost" class="muted small">Warte, bis der Host die Runde startet …</p>
+          <label class="qlabel">Grafik: <select class="qualitySel"></select></label>
+          <p class="muted small">Hoch = Gaming-PC (z. B. GTX 1080) · Mittel = Laptop / gutes Handy · Niedrig = älteres Handy</p>
         </div>
       </div>
       <details>
@@ -76,6 +79,7 @@
     <div id="hint"></div>
     <div id="msg"></div>
     <div id="killfeed"></div>
+    <div id="fps"></div>
     <div id="bottom">
       <div id="effects"></div>
       <div id="stats">

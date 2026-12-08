@@ -35,6 +35,8 @@ function base(def) {
 }
 
 function finish(m) {
+  // Material-Art jeder Box (für die Grafik) anhand ihrer Farbe
+  for (const b of m.boxes) b.m = b.m || m.tex[b.c] || 'plain';
   delete m.box; delete m.prop; delete m.wallX; delete m.wallZ;
   return m;
 }
@@ -44,7 +46,11 @@ function lagerhalle() {
   const H = 24;
   const m = base({
     id: 'lagerhalle', name: 'Lagerhalle', desc: 'Regale, Kisten, Container und ein Büro',
-    half: H, ground: 0x8a8d91, sky: 0x9fb4c7, fog: [30, 75], ambient: 0.75,
+    half: H, ground: 0x9a9b9c, groundTex: 'concrete', sky: 0x9fb4c7, fog: [60, 200], ambient: 0.75,
+    sun: { elev: 52, azim: 150 }, fogColor: 0xc8d4de, grass: false,
+    tex: { 0xb7ab92: 'brick', 0x6d6f73: 'metal', 0x9a9ea3: 'concrete', 0x2d5aa0: 'paint', 0xc98a3a: 'wood',
+      0x2f7d4b: 'corrugated', 0x276a3f: 'corrugated', 0xa0442e: 'corrugated', 0xe0b21f: 'paint', 0x222222: 'plastic',
+      0x444444: 'metal', 0x555555: 'metal', 0x7d7f82: 'concrete', 0xd9d4c7: 'plaster' },
     seekerSpawn: { x: 0, z: -20.5, r: 2.6 }, hiderSpawn: { x: 0, z: 2, r: 3 },
   });
   const WALL = 0xb7ab92;
@@ -118,7 +124,11 @@ function stadtpark() {
   const H = 32;
   const m = base({
     id: 'stadtpark', name: 'Stadtpark', desc: 'Bäume, Büsche, Brunnen, Kiosk und Spielplatz',
-    half: H, ground: 0x5d9142, sky: 0x8cc6ef, fog: [40, 110], ambient: 0.85,
+    half: H, ground: 0x6f9a4c, groundTex: 'grass', sky: 0x8cc6ef, fog: [70, 220], ambient: 0.85,
+    sun: { elev: 38, azim: 125 }, fogColor: 0xc9dbe8, grass: true,
+    tex: { 0x2f6b2a: 'leaves', 0xc9b48a: 'gravel', 0xb9b4a8: 'stone', 0x4a90c8: 'water', 0x3f7fb5: 'water',
+      0xd6b98a: 'planks', 0xb33b2e: 'corrugated', 0x8b5a2b: 'wood', 0xe3cf8f: 'sand', 0xd9463b: 'paint',
+      0xe0b21f: 'paint', 0x3b8ad9: 'plastic', 0x666666: 'metal' },
     seekerSpawn: { x: 0, z: -27.5, r: 2.6 }, hiderSpawn: { x: 6, z: 6, r: 3 },
   });
   const HEDGE = 0x2f6b2a;
@@ -183,7 +193,7 @@ function stadtpark() {
       m.prop(type, x, z, rot ? Math.floor(r() * 4) : 0); placed.push([x, z]); n--;
     }
   };
-  scatter('tree', 26, false); scatter('bush', 34); scatter('rock', 14); scatter('plant', 4);
+  scatter('tree', 26); scatter('bush', 34); scatter('rock', 14); scatter('plant', 4);
   scatter('crateSmall', 3); scatter('cone', 3); scatter('trash', 3);
   return finish(m);
 }
@@ -193,7 +203,10 @@ function villa() {
   const H = 22;
   const m = base({
     id: 'villa', name: 'Villa', desc: 'Großes Haus mit Garage, Küche, Schlafzimmer und Garten',
-    half: H, ground: 0x6a9a4a, sky: 0xa9d2f0, fog: [35, 90], ambient: 0.8,
+    half: H, ground: 0x739f50, groundTex: 'grass', sky: 0xa9d2f0, fog: [60, 200], ambient: 0.8,
+    sun: { elev: 42, azim: 210 }, fogColor: 0xcbdcea, grass: true,
+    tex: { 0xe8e2d3: 'wood', 0xb78a5c: 'planks', 0x8f9296: 'concrete', 0xd8d6cf: 'tiles', 0xbcb3a3: 'stone',
+      0xe6dccb: 'plaster', 0xdcd2c0: 'plaster', 0x2f5fa8: 'paint', 0x26508d: 'paint', 0xcfc8bb: 'stone', 0x555555: 'stone' },
     seekerSpawn: { x: 1, z: -17.5, r: 2.6 }, hiderSpawn: { x: 1, z: 3, r: 2.5 },
   });
   // Gartenzaun
@@ -206,7 +219,7 @@ function villa() {
   m.box(10.5, -4.5, 9, 11, 0.05, 0xd8d6cf, 0, { noCollide: true });
   m.box(1, -14, 2, 8, 0.03, 0xbcb3a3, 0, { noCollide: true });
   // Außenwände
-  const W = 0xefe6d6, IW = 0xe3dccf, WH = 3.2;
+  const W = 0xe6dccb, IW = 0xdcd2c0, WH = 3.2;
   m.wallX(-10, -14, 16, WH, W, [[1, 2], [-9.5, 4]]);
   m.wallX(12, -14, 16, WH, W, [[1, 0]]);
   m.wallZ(-14, -10, 12, WH, W);

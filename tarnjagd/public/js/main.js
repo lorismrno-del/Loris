@@ -1,36 +1,102 @@
 // Tarnjagd – Spiel im Browser
 import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { CONFIG, ITEMS, HUMAN } from '/shared/config.js';
 import { MAPS, MAP_BY_ID } from '/shared/maps.js';
 import { PROPS, propAABBYaw } from '/shared/props.js';
 import { buildWorld, moveBody, raycastWorld, rayAABB, humanAABB } from '/shared/physics.js';
 import { input, consumeInput, initInput, isTouch } from './input.js';
-import { buildProp, buildHuman, buildGunView, buildMap, makeLabel } from './models.js';
+import { buildProp, buildHuman, animateHuman, buildGunView, buildMap, makeLabel, windUniform, FX_LAYER } from './models.js';
+import { setAnisotropy } from './textures.js';
+import { Q, QUALITY, QUALITY_LIST, setQuality } from './quality.js';
 import { sfx, unlockAudio } from './audio.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
 
 // ------------------------------------------------------------------ Grafik
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
-const SHADOWS = !isTouch;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !Q.post, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.5;
+const SHADOWS = Q.shadow > 0;
 renderer.shadowMap.enabled = SHADOWS;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+setAnisotropy(renderer);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 400);
+const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 2000);
 camera.rotation.order = 'YXZ';
+camera.layers.enable(FX_LAYER);
 scene.add(camera);
-const hemi = new THREE.HemisphereLight(0xffffff, 0x5a6270, 1.6);
-const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
-sun.position.set(25, 50, 15);
+const hemi = new THREE.HemisphereLight(0xcfe2ff, 0x5d5444, 0.5);
+const sun = new THREE.DirectionalLight(0xfff0dc, 5.2);
 scene.add(hemi, sun, sun.target);
 if (SHADOWS) {
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.bias = -0.0005;
+  sun.shadow.mapSize.set(Q.shadow, Q.shadow);
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
 }
+
+// Himmel mit echter Sonne + Spiegelungen
+const sky = new Sky();
+sky.scale.setScalar(1500);
+scene.add(sky);
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envRT = null;
+const sunDir = new THREE.Vector3();
+function setupSky(map) {
+  const { elev, azim } = map.sun;
+  sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(azim));
+  const set = u => {
+    u.turbidity.value = 2.2; u.rayleigh.value = 2.4; u.mieCoefficient.value = 0.003; u.mieDirectionalG.value = 0.85;
+    u.sunPosition.value.copy(sunDir);
+  };
+  set(sky.material.uniforms);
+  const envScene = new THREE.Scene();
+  const envSky = new Sky(); envSky.scale.setScalar(1500); set(envSky.material.uniforms);
+  envScene.add(envSky);
+  envRT?.dispose();
+  envRT = pmrem.fromScene(envScene, 0, 0.1, 3000);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.6;
+  const h = map.half * 1.45 + 6;
+  sun.position.copy(sunDir).multiplyScalar(120);
+  sun.target.position.set(0, 0, 0);
+  const sc = sun.shadow.camera;
+  sc.left = -h; sc.right = h; sc.top = h; sc.bottom = -h; sc.near = 10; sc.far = 260;
+  sc.updateProjectionMatrix();
+  scene.fog = new THREE.Fog(map.fogColor, map.fog[0], map.fog[1]);
+}
+
+// Effekte (nur Stufe "Hoch"): Umgebungsverdeckung + leichtes Leuchten
+let composer = null, gtao = null, bloom = null;
+class LayerPass extends Pass {
+  constructor(on) { super(); this.on = on; this.needsSwap = false; }
+  render() { if (this.on) camera.layers.enable(FX_LAYER); else camera.layers.disable(FX_LAYER); }
+}
+if (Q.post) {
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new LayerPass(false));
+  gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+  gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.1, samples: 12 });
+  gtao.blendIntensity = 0.9;
+  composer.addPass(gtao);
+  composer.addPass(new LayerPass(true));
+  bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.35, 0.4, 3.5);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+}
+
 const gun = buildGunView();
 gun.visible = false;
 camera.add(gun);
@@ -39,6 +105,10 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  if (composer) {
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(innerWidth, innerHeight);
+  }
 }
 addEventListener('resize', resize);
 resize();
@@ -73,12 +143,7 @@ function loadMap(id) {
   S.world = buildWorld(S.map);
   S.mapGroup = buildMap(S.map, SHADOWS);
   scene.add(S.mapGroup);
-  scene.background = new THREE.Color(S.map.sky);
-  scene.fog = new THREE.Fog(S.map.sky, S.map.fog[0], S.map.fog[1]);
-  hemi.intensity = 1.9 * S.map.ambient;
-  const h = S.map.half + 4, sc = sun.shadow.camera;
-  sc.left = -h; sc.right = h; sc.top = h; sc.bottom = -h; sc.near = 1; sc.far = 140;
-  sc.updateProjectionMatrix();
+  setupSky(S.map);
 }
 loadMap(MAPS[0].id);
 
@@ -95,7 +160,10 @@ function join() {
 $('joinBtn').onclick = join;
 $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
 socket.on('connect_error', () => { $('menuError').textContent = 'Keine Verbindung zum Server …'; });
-socket.on('connect', () => { $('menuError').textContent = ''; });
+socket.on('connect', () => {
+  $('menuError').textContent = '';
+  if (sessionStorage.getItem('tj-autojoin')) { sessionStorage.removeItem('tj-autojoin'); join(); }
+});
 socket.on('disconnect', () => {
   if (S.joined) { showMsg('Verbindung verloren – lade neu …', true, 5000); setTimeout(() => location.reload(), 2500); }
 });
@@ -167,6 +235,11 @@ function renderLobby() {
   if (S.screen === 'lobby' || S.screen === 'menu') loadMap(l.mapId);
 }
 $('startBtn').onclick = () => { unlockAudio(); socket.emit('start'); };
+
+for (const sel of document.querySelectorAll('.qualitySel')) {
+  sel.innerHTML = QUALITY_LIST.map(q => `<option value="${q.id}" ${q.id === QUALITY ? 'selected' : ''}>${q.label}</option>`).join('');
+  sel.onchange = () => setQuality(sel.value);
+}
 
 fetch('/info').then(r => r.json()).then(info => {
   const urls = new Set([location.origin]);
@@ -380,12 +453,16 @@ function updateOthers(dt) {
     const target = new THREE.Vector3(...d.p);
     if (o.pos.distanceTo(target) > 6) o.pos.copy(target);
     else o.pos.lerp(target, 1 - Math.exp(-dt * 14));
+    const moved = Math.hypot(o.pos.x - o.group.position.x, o.pos.z - o.group.position.z);
+    o.speed = (o.speed || 0) * 0.8 + (dt > 0 ? Math.min(12, moved / dt) : 0) * 0.2;
     o.group.position.copy(o.pos);
     const wantYaw = key.startsWith('prop:') ? d.py : d.y;
     let dy = wantYaw - o.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     o.yaw += dy * (1 - Math.exp(-dt * 14));
     o.model.rotation.y = o.yaw;
+    o.model.position.y = 0;
+    animateHuman(o.model, o.speed, dt);
 
     // Namensschild
     let text = '', color = '#ffffff';
@@ -413,13 +490,14 @@ function updateOthers(dt) {
 
 // ------------------------------------------------------------------ Schüsse & Effekte
 const tracers = [];
-const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9 });
+const tracerMat = new THREE.LineBasicMaterial({ color: new THREE.Color(3, 2.4, 1.2), transparent: true, opacity: 0.9 });
 const sparkGeo = new THREE.SphereGeometry(0.06, 6, 4);
 function addTracer(a, b) {
   const g = new THREE.BufferGeometry().setFromPoints([a, b]);
   const line = new THREE.Line(g, tracerMat.clone());
   const spark = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true }));
   spark.position.copy(b);
+  line.layers.set(FX_LAYER); spark.layers.set(FX_LAYER);
   scene.add(line, spark);
   tracers.push({ line, spark, life: 0.12 });
 }
@@ -465,7 +543,9 @@ function tryShoot(now) {
   gun.localToWorld(muzzle);
   addTracer(muzzle, o.clone().addScaledVector(d, best));
   gun.userData.flash.visible = true;
-  setTimeout(() => { gun.userData.flash.visible = false; }, 45);
+  gun.userData.flash.rotation.z = Math.random() * Math.PI;
+  gun.userData.light.intensity = 6;
+  setTimeout(() => { gun.userData.flash.visible = false; gun.userData.light.intensity = 0; }, 45);
   S.recoil = 1;
   sfx.shot(0.8);
 }
@@ -539,6 +619,7 @@ function controlPlayer(dt, now) {
     const m = S.self.model;
     m.position.set(S.me.pos[0], S.me.pos[1], S.me.pos[2]);
     m.rotation.y = S.self.key.startsWith('prop:') ? S.propYaw : S.yaw;
+    animateHuman(m, Math.hypot(S.me.vel[0], S.me.vel[2]), dt);
   }
 }
 
@@ -609,6 +690,7 @@ function updateHud(now) {
   }
 }
 
+let fpsFrames = 0, fpsTime = performance.now();
 function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, clock.getDelta());
@@ -636,7 +718,10 @@ function frame() {
   if (S.mapGroup?.userData.spawnRing) S.mapGroup.userData.spawnRing.material.opacity = 0.6 + 0.3 * Math.sin(now / 300);
   updateTracers(dt);
   consumeInput();
-  renderer.render(scene, camera);
+  windUniform.value = now / 1000;
+  if (composer) composer.render(); else renderer.render(scene, camera);
+  fpsFrames++;
+  if (now - fpsTime > 1000) { $('fps').textContent = `${Math.round(fpsFrames * 1000 / (now - fpsTime))} FPS · Grafik ${Q.label}`; fpsFrames = 0; fpsTime = now; }
 }
 
 initInput(canvas);
